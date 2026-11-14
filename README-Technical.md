@@ -33,10 +33,10 @@ WhosWho/
 │   └── Ed25519.lua                ns.Crypto.Ed25519: PublicKey, Sign, Verify
 ├── Core/
 │   ├── Core.lua                   Init and character refresh (login, logout, level up), player name and ruleset, slash commands, key binding names
-│   ├── Store.lua                  AceDB defaults and init (ns.data = account-wide data, ns.settings = profile)
+│   ├── Store.lua                  AceDB defaults and init (ns.data = account-wide data, ns.settings = profile), settings taken from another computer
 │   ├── Migrations.lua             Saved data and settings moved from older formats, once each, at load; the beta's data reset on the live game
 │   ├── Record.lua                 Shared data format: name rules, identity record validation, canonical bytes, sign, verify
-│   ├── Identity.lua               Own identity: keys (and their entropy), characters and links, nickname, signed record
+│   ├── Identity.lua               Own identity: keys (and their entropy), characters and links, nickname, signed record, transfer to another computer
 │   ├── AutomaticChanges.lua       Changes to my links made by Who's Who on its own, for the Review tab
 │   ├── People.lua                 Other players' identities: records as received, characters with state and activity, manual identities
 │   ├── LinkedAccounts.lua         What I hold of my other accounts: their records, and the person each was before the link
@@ -47,13 +47,13 @@ WhosWho/
 │   └── GuildList.lua              My list of a guild's identities, its revision, and what another member's list has newer
 ├── Comm/
 │   ├── Diagnostic.lua             Diagnostic mode: the message log, and the messages printed in chat (in English)
-│   ├── Codec.lua                  Message text: version, type, fields; REC serialized, compressed, encoded
+│   ├── Codec.lua                  Message text: version, type, fields; REC serialized, compressed, encoded; the code for another computer
 │   ├── Scopes.lua                 Who may receive what, channels, audiences, senders' GUIDs, guild and friendOf
 │   └── Protocol.lua               Announcements, GET, REC: waits, lock, requesters, own messages
 ├── UI/
 │   ├── Skin.lua                   EllesmereUI skin bridge (no-op without it)
-│   ├── Settings.xml               Settings list row templates: a section's information text, the Other accounts page, the Diagnostic page's stats and message log
-│   ├── Settings.lua               AddOns settings category (native Settings API): Sharing, Display, Minimap, Data; Other accounts and Diagnostic subcategories
+│   ├── Settings.xml               Settings list row templates: a section's information text, the Other accounts and Other computers pages, the Diagnostic page's stats and message log
+│   ├── Settings.lua               AddOns settings category (native Settings API): Sharing, Display, Minimap, Data; Other accounts, Other computers and Diagnostic subcategories
 │   ├── Launcher.lua               Minimap button (shows the window) and add-on compartment entry (opens the settings), with LibDBIcon
 │   ├── Glyphs.lua                 Glyph images, colours, labels and tooltips
 │   ├── Main/                      The main window
@@ -65,7 +65,7 @@ WhosWho/
 │   │   ├── GuildRoster.lua        Shared by the Guild tab and the guild window's tab: my guild's rows, detail, sharing line
 │   │   └── Guild.lua              Guild tab: my guild's status, and its roster's identities and unknown characters
 │   ├── Dialogs/
-│   │   ├── Identity.lua           Dialogs on my identity: first-login prompts, a guild's rule, change main, unlink, forget me, link another account
+│   │   ├── Identity.lua           Dialogs on my identity: first-login prompts, a guild's rule, change main, unlink, forget me, link another account, import from another computer
 │   │   └── People.lua             Link character: to a person I know, or a new person
 │   └── Decorations/               Additions to the game's own frames
 │       ├── Chat.lua               Sender names in chat lines
@@ -247,6 +247,14 @@ An account part of another goes by its main identity's name. When a record of it
 My linked accounts are me, not people: `LinkedAccounts` holds their records (`ns.data.linkedAccounts`), and `People` holds nothing of them. `Protocol` sends their announcements and records there, `People.IsNewer` wants none of them, and `Resolver` gives their characters my nickname. `LinkedAccounts.Accept` takes only a newer record with the general part, which decides the characters again; a character's `NOID` hides it (`unlinked`) until then, since a signed record isn't edited. Declaring an account takes the person I knew out of `People` (`LinkedAccounts.Hold`, `People.TakeOut`) and keeps it with its record, my nickname and note included. Ending the link gives it back (`LinkedAccounts.Release`, `People.GiveBack`) with the newest record, without the characters another person took since, and with the `NOID`s received meanwhile. **My identity** lists this account's characters, then each linked account's, read-only, under a line and a title (`LinkedAccounts.List`). A record holds no level or last played, so these show a dash. On an account part of another, the name has "Part of" above it and can't be edited, and there is no Main column: `identity.main` stays for the record, and unlinking it picks another one.
 
 Another player's accounts join when the records I hold declare each other (`People.JoinedMainId`): the account's `partOf` names the main identity, and the main identity's `accounts` lists the account. Both are signed, so neither can claim the other alone. Nothing saved changes: `People.Get` and `People.Find` still answer for one account, which is what `Protocol` and the guild's lists work on, and `People.Shown` builds the person I see, to read only: the main identity's ID, name and main, every account's characters with their own states, and my nickname and note on the main identity, otherwise those of the first account holding one. `People.All`, `People.Nickname` and `People.IdentityNickname` go through it, so the People tab, the person chooser, the tooltips and the chat show one person. My edits go to the main identity's ID, and an account's own stay saved: removing my nickname on the main identity shows the account's again. `People.Forget` forgets the accounts too. When a declaration goes, the two are two people again, as they were. The Guild tab shows them as one row too (`GuildRoster.Entries`): the row stands on the main identity's main when it is in my guild, otherwise on the main of the joined account with the lowest ID that has it there, so that a player whose guild characters are all on another account still gets a row. My own row holds my linked accounts' characters in my guild, as the records I hold list them, under my main identity's nickname there. The guild asks the main identity for a nickname or a main, and only among its own characters (a record names only its own as main).
+
+### Other Computers
+
+Saved variables stay on the computer that wrote them: on another computer, the same account starts with no identity. **Settings › Who's Who › Other computers** shows this computer's code once **Show the code** is clicked, hidden again each time the page shows, since the code holds the private key: `Codec.TransferCode` serializes, compresses and encodes for print (`LibDeflate:EncodeForPrint`, letters, digits and brackets) my identity as `Identity.Transfer` gives it, everything saved but the signatures, the last logout and the revision last announced, together with the settings, after the prefix `WWC1:`. About 1 KB for 50 characters. **Import a code…** there, and **I use Who's Who on another computer…** in the first-login dialog (`IdentityDialogs.NewIdentity`, leaving the character unregistered), open `IdentityDialogs.ImportTransfer`.
+
+`Codec.DecodeTransferCode` ignores spaces and line breaks; `Identity.Import` checks the identity (key pair, revision, characters, main, links) before changing anything. A refused code shows in red in the dialog. A code taken replaces this computer's identity: of each character, the entry last played (`lastSeen`) is kept, with the other computer's link, unlink or "not this character" (`linked`, `removedAt`); a character only this computer linked stays linked, in a new revision, and the main is the code's, otherwise the first linked one. The links to my other accounts this computer had and the code doesn't are released, the code's are held (`LinkedAccounts.Release`, `LinkedAccounts.Hold`), and the person this computer knew under the identity taken is forgotten. The last logout stays this computer's and the revision last announced is cleared, so the next login announces. `Store.ImportSettings` then copies each setting the defaults know, of the same type, and the interface reloads. The settings can differ afterwards.
+
+This computer's former identity is never retired: players move each of its characters to the identity taken when that character announces it (see Character Confirmations), and forget the former one once it has no character left. The people this computer knows, with my nicknames and notes, don't move.
 
 ### Contents per Audience
 

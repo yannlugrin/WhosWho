@@ -100,6 +100,27 @@ function Store.Advanced(key)
     return value
 end
 
+-- Copies into target each value of source the defaults know, of the same type.
+local function copyKnownSettings(target, source, defaults)
+    for key, default in pairs(defaults) do
+        local value = source[key]
+        if type(value) == type(default) then
+            if type(default) == "table" then
+                target[key] = target[key] or {}
+                copyKnownSettings(target[key], value, default)
+            else
+                target[key] = value
+            end
+        end
+    end
+end
+
+---Takes another computer's settings in place of this one's: each value the defaults know, of the same type.
+---@param settings table ns.settings on the other computer
+function Store.ImportSettings(settings)
+    copyKnownSettings(ns.settings, settings, Store.DEFAULTS.profile)
+end
+
 ---Sets ns.db, ns.data and ns.settings. Call on ADDON_LOADED.
 function Store.Init()
     local db = LibStub("AceDB-3.0"):New(addonName .. "DB", Store.DEFAULTS, true)

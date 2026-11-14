@@ -14,6 +14,8 @@
     </Frame>
     <!-- The Other accounts page's text, link button and list, built by Settings.lua. -->
     <Frame name="WhosWhoSettingsAccountsTemplate" virtual="true"/>
+    <!-- The Other computers page's text, code and buttons, built by Settings.lua. -->
+    <Frame name="WhosWhoSettingsComputersTemplate" virtual="true"/>
     <!-- The Diagnostic page's stats and message log, built by Settings.lua. -->
     <Frame name="WhosWhoSettingsDiagnosticTemplate" virtual="true"/>
 </Ui>

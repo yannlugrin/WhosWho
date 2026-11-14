@@ -85,7 +85,7 @@ local LibDeflate = {
         unpackedCount = unpackedCount + 1
         return text
     end,
-    EncodeForWoWAddonChannel = same, DecodeForWoWAddonChannel = same,
+    EncodeForWoWAddonChannel = same, DecodeForWoWAddonChannel = same, EncodeForPrint = same, DecodeForPrint = same,
 }
 
 local function send(session, text, distribution, target, onSent)
@@ -3133,6 +3133,55 @@ do
         "Forget me on the other account whispers NOID: the main identity drops that character at once")
     logout(soma)
     logout(tam)
+end
+
+-- Another computer --------------------------------------------------------------------------------------
+
+-- Uma plays one account on two computers, each with its own saved data; Vic is a friend of both her characters.
+do
+    local umaFirst, vicAccount = account("Uma"), account("Vic")
+    local umaSecond = { name = "Uma", gameAccountID = umaFirst.gameAccountID }
+    local umaMain = character("Uma Main", "Player-3-00060001", MAGE)
+    local umaAlt = character("Uma Alt", "Player-3-00060002", PRIEST)
+    local vicMain = character("Vic Main", "Player-3-00060003", WARRIOR)
+    umaMain.friends, umaAlt.friends, vicMain.friends = { vicMain }, { vicMain }, { umaMain, umaAlt }
+
+    local vic = login(vicAccount, vicMain)
+    slash(vic, "link")
+    run(30)
+    local uma = login(umaFirst, umaMain)
+    slash(uma, "link")
+    run(30)
+    local umaId = uma.ns.Identity.Id()
+    check(holderId(vic, umaMain.guid) == umaId, "the first computer's identity reaches a friend")
+
+    uma.ns.settings.tooltip.note.enable = false
+    local code = uma.ns.Codec.TransferCode(uma.ns.Identity.Transfer(), uma.ns.settings)
+    logout(uma)
+
+    -- The second computer knows nothing of the first: a new identity, which takes the character it plays.
+    uma = login(umaSecond, umaAlt)
+    slash(uma, "link")
+    run(30)
+    local secondId = uma.ns.Identity.Id()
+    check(secondId ~= umaId and holderId(vic, umaAlt.guid) == secondId, "the second computer's identity is another person")
+
+    check(uma.ns.Codec.DecodeTransferCode("hello") == nil and uma.ns.Codec.DecodeTransferCode("WWC1:") == nil,
+        "a text that isn't a code is refused")
+    local transfer = uma.ns.Codec.DecodeTransferCode(" " .. code:sub(1, 7) .. "\n" .. code:sub(8) .. " ")
+    check(transfer ~= nil, "a code is read whatever spaces and line breaks the copy added")
+    check(uma.ns.Identity.Import(transfer.identity), "the second computer takes the identity")
+    uma.ns.Store.ImportSettings(transfer.settings)
+    uma = reload(uma)
+    run(30)
+    check(uma.ns.Identity.Id() == umaId and uma.ns.Identity.IsLinked(umaMain.guid) and uma.ns.Identity.IsLinked(umaAlt.guid),
+        "after the reload, one identity with both characters")
+    check(uma.ns.settings.tooltip.note.enable == false, "and the first computer's settings")
+    check(holderId(vic, umaAlt.guid) == umaId and holderId(vic, umaMain.guid) == umaId
+        and vic.ns.People.Get(secondId) == nil,
+        "the friend sees one person again, and forgets the second identity once its character announced the first")
+    logout(uma)
+    logout(vic)
 end
 
 -- Payload limits ----------------------------------------------------------------------------------------

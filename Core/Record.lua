@@ -145,7 +145,10 @@ local function isOptionalPositiveInteger(n)
     return n == nil or Record.IsPositiveInteger(n)
 end
 
-local function isCharacter(character)
+---A character as a record lists it: name, ruleset and class, race and when it reached the highest level optional.
+---@param character any
+---@return boolean
+function Record.IsCharacter(character)
     return type(character) == "table"
         and Record.IsName(character.name)
         and Record.IsRuleset(character.ruleset)
@@ -205,7 +208,7 @@ function Record.Validate(record)
     local count = 0
     for guid, character in pairs(record.chars) do
         if not Record.IsGuid(guid) then return false, "guid" end
-        if not isCharacter(character) then return false, "character" end
+        if not Record.IsCharacter(character) then return false, "character" end
         count = count + 1
     end
     if count > Record.MAX_CHARACTERS then return false, "chars" end

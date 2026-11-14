@@ -73,7 +73,8 @@
         "COMMUNITIES_ROSTER_COLUMN_TITLE_RANK",
         "COMMUNITIES_ROSTER_COLUMN_TITLE_CLASS",
         "DECLINE",
-        "ERR_CHAT_PLAYER_NOT_FOUND_S"
+        "ERR_CHAT_PLAYER_NOT_FOUND_S",
+        "ReloadUI"
     ],
     "Lua.type.weakUnionCheck": true
 }

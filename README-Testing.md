@@ -287,6 +287,17 @@ Needs a third player, C, sharing with A's and B's accounts (guild, friends, or w
 - A officer: right-click a character of B, **For the guild**: **Ask for a main** lists only A's characters in the guild.
 - On A, **Guild** tab: my row holds B's characters in the guild, none of them an unknown member; their menu has no **For the guild** section.
 
+## Other Computers
+
+Needs one account on two computers (or a copy of the WTF folder without `WhosWho.lua`), and B, a friend of its characters.
+
+- First computer, **Settings › Who's Who › Other computers**: the code box is empty, with the red warning. **Show the code**: the code shows, starting with `WWC1:`, selected, and Ctrl+C copies it; the button reads **Hide the code**. Close and reopen the settings: hidden again.
+- Second computer, no saved data, first login: the first-login dialog has **I use Who's Who on another computer…**; it closes that dialog and opens the import one.
+- Paste `xyz`, then **Import**: the refusal in red, and the dialog stays open. The same after removing a few letters inside a real code.
+- Paste the first computer's code, **Import**: the interface reloads, **My identity** shows the first computer's nickname, main and characters, and the settings changed on the first computer show here.
+- Second computer, after linking a character there first (a second identity), then importing: that character is still linked, in the identity taken. B shows one person within seconds, without the second identity.
+- A character unlinked on the first computer and linked on the second: after the import, it is unlinked.
+
 ## Still to Test
 
 - During a boss fight, in a real group run: `/dump C_ChatInfo.InChatMessagingLockdown(), C_ChatInfo.SendAddonMessage("WhosWho", "test", "PARTY"), issecretvalue(UnitGUID("party1")), issecretvalue(UnitName("party1"))` (inside a dungeon out of a boss fight, all are fine).

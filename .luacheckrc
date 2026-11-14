@@ -15,7 +15,7 @@ globals = {
 read_globals = {
     "bit", "date", "geterrorhandler", "time", "debugprofilestop", "fastrandom", "issecretvalue", "strlenutf8",
     "LibStub", "CreateFrame", "UIParent", "hooksecurefunc", "Enum", "Menu", "EventUtil", "CommunitiesFrame", "PlaySound",
-    "ToggleGuildFrame",
+    "ToggleGuildFrame", "ReloadUI",
     "SOUNDKIT", "GameFontHighlight", "CLOSE", "COMMUNITIES_MEMBER_LIST_SHOW_OFFLINE",
     "LEVEL_ABBR", "ZONE_COLON", "LAST_ONLINE_COLON", "GUILD_ONLINE_LABEL",
     "DISABLED_FONT_COLOR", "COMMUNITIES_ROSTER_COLUMN_TITLE_CLASS", "COMMUNITIES_ROSTER_COLUMN_TITLE_RANK",

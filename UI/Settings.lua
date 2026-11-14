@@ -499,6 +499,110 @@ end
 ns.Identity.OnRevisionChanged(refreshAccountsIfShown)
 ns.LinkedAccounts.OnChanged(refreshAccountsIfShown)
 
+-- Other computers --------------------------------------------------------------------------------
+
+-- The text, the code, its hint and warning, and the buttons.
+local COMPUTERS_HEIGHT = 190
+
+---The Other computers page; createComputersPanel adds its regions the first time it is used.
+---@class WhosWho.ComputersPanel: Frame
+---@field Intro FontString
+---@field CodeLabel FontString
+---@field CodeInput EditBox
+---@field shownCode string the code shown, or empty while hidden
+---@field CodeHint FontString
+---@field Warning FontString
+---@field ShowButton Button
+---@field ImportButton Button
+
+---Shown, the code is selected for Ctrl+C.
+---@param panel WhosWho.ComputersPanel
+---@param shown boolean
+local function showCode(panel, shown)
+    panel.shownCode = shown and ns.Codec.TransferCode(ns.Identity.Transfer(), ns.settings) or ""
+    panel.CodeInput:SetEnabled(shown)
+    panel.CodeInput:SetText(panel.shownCode)
+    panel.CodeInput:SetCursorPosition(0)
+    panel.ShowButton:SetText(shown and L["Hide the code"] or L["Show the code"])
+    if shown then
+        panel.CodeInput:SetFocus()
+        panel.CodeInput:HighlightText()
+    else
+        panel.CodeInput:ClearFocus()
+    end
+end
+
+---@param panel WhosWho.ComputersPanel
+local function createComputersPanel(panel)
+    panel.Intro = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    panel.Intro:SetPoint("TOPLEFT", TEXT_INSET, 0)
+    panel.Intro:SetPoint("TOPRIGHT", -TEXT_INSET, 0)
+    panel.Intro:SetJustifyH("LEFT")
+    panel.Intro:SetText(L["If you play this account on more than one computer, import this computer's code on the other one: it takes your identity and your settings. The people you know, with your nicknames and notes, stay on each computer."])
+
+    panel.CodeLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    panel.CodeLabel:SetPoint("TOPLEFT", panel.Intro, "BOTTOMLEFT", 0, -12)
+    panel.CodeLabel:SetText(L["This computer's code"])
+
+    -- Read-only: what is typed is put back, and selecting it stays possible for Ctrl+C.
+    panel.CodeInput = CreateFrame("EditBox", nil, panel, "LargeInputBoxTemplate")
+    panel.CodeInput:SetPoint("TOPLEFT", panel.CodeLabel, "BOTTOMLEFT", 0, -2)
+    panel.CodeInput:SetPoint("RIGHT", panel.Intro, "RIGHT")
+    panel.CodeInput:SetAutoFocus(false)
+    panel.CodeInput:SetFontObject("GameFontHighlightSmall")
+    panel.CodeInput:SetScript("OnTextChanged", function(self, userInput)
+        if not userInput then return end
+        self:SetText(panel.shownCode)
+        self:HighlightText()
+    end)
+
+    panel.CodeHint = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    panel.CodeHint:SetPoint("TOPLEFT", panel.CodeInput, "BOTTOMLEFT", 0, -2)
+    panel.CodeHint:SetText(L["Ctrl+C to copy it, then import it on the other computer."])
+
+    panel.Warning = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    panel.Warning:SetPoint("TOPLEFT", panel.CodeHint, "BOTTOMLEFT", 0, -6)
+    panel.Warning:SetPoint("RIGHT", panel.Intro, "RIGHT")
+    panel.Warning:SetJustifyH("LEFT")
+    panel.Warning:SetText(RED_FONT_COLOR:WrapTextInColorCode(L["The code holds your identity's private key: whoever has it can speak as you. Never share it, nor show it on a stream."]))
+
+    -- Wide enough for both of its texts.
+    panel.ShowButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    panel.ShowButton:SetText(L["Hide the code"])
+    local hideWidth = panel.ShowButton:GetTextWidth()
+    panel.ShowButton:SetText(L["Show the code"])
+    panel.ShowButton:SetSize(math.max(hideWidth, panel.ShowButton:GetTextWidth()) + ACCOUNT_BUTTON_TEXT_PADDING,
+        ACCOUNT_BUTTON_HEIGHT)
+    panel.ShowButton:SetPoint("TOPLEFT", panel.Warning, "BOTTOMLEFT", 0, -10)
+    panel.ShowButton:SetScript("OnClick", function() showCode(panel, panel.shownCode == "") end)
+
+    panel.ImportButton = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    panel.ImportButton:SetText(L["Import a code…"])
+    panel.ImportButton:SetSize(panel.ImportButton:GetTextWidth() + ACCOUNT_BUTTON_TEXT_PADDING, ACCOUNT_BUTTON_HEIGHT)
+    panel.ImportButton:SetPoint("LEFT", panel.ShowButton, "RIGHT", ACCOUNT_COLUMN_SPACING, 0)
+    panel.ImportButton:SetScript("OnClick", function()
+        ns.IdentityDialogs.ImportTransfer:SetCode()
+        ns.IdentityDialogs.ImportTransfer:Show()
+    end)
+
+    ns.Skin.Apply(function(S)
+        S.EditBox(panel.CodeInput)
+        S.Button(panel.ShowButton)
+        S.Button(panel.ImportButton)
+    end)
+end
+
+local _, computersLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Other computers"])
+
+local computersInitializer = Settings.CreateElementInitializer("WhosWhoSettingsComputersTemplate", {})
+computersInitializer.GetExtent = function() return COMPUTERS_HEIGHT end
+-- The code is hidden each time the page shows.
+computersInitializer.InitFrame = function(_, frame)
+    if not frame.Intro then createComputersPanel(frame) end
+    showCode(frame, false)
+end
+computersLayout:AddInitializer(computersInitializer)
+
 -- Diagnostic -------------------------------------------------------------------------------------
 
 local diagnosticCategory, diagnosticLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Diagnostic"])
@@ -770,8 +874,11 @@ Settings.RegisterAddOnCategory(category)
 
 -- The settings offer their own way to link the character.
 SettingsPanel:HookScript("OnShow", function() ns.IdentityDialogs.HideLinkPrompts() end)
--- The link dialog opens over the settings, and closes with them.
-SettingsPanel:HookScript("OnHide", function() ns.IdentityDialogs.LinkAccount:Hide() end)
+-- The link and import dialogs open over the settings, and close with them.
+SettingsPanel:HookScript("OnHide", function()
+    ns.IdentityDialogs.LinkAccount:Hide()
+    ns.IdentityDialogs.ImportTransfer:Hide()
+end)
 
 ns.Commands.settings = function()
     Settings.OpenToCategory(category:GetID())

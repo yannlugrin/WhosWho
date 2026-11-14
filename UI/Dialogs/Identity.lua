@@ -12,6 +12,7 @@ local L = ns.L
 ---@field MainRequest WhosWho.GuildRequestDialog my guild asks me for a main
 ---@field GuildInvite WhosWho.GuildInviteDialog the character I play asks an officer of one of my guilds for an invite
 ---@field LinkAccount WhosWho.LinkAccountDialog links another of my game accounts to this one
+---@field ImportTransfer WhosWho.ImportTransferDialog takes my identity and settings from another computer
 local IdentityDialogs = {}
 ns.IdentityDialogs = IdentityDialogs
 
@@ -118,6 +119,7 @@ local LINK_BUTTONS = { { "LinkButton", L["Link"] }, { "NotThisCharacterButton", 
 local function createNewIdentityDialog()
     ---@class WhosWho.NewIdentityDialog: WhosWho.PromptDialog
     ---@field NotThisCharacterButton Button
+    ---@field OtherComputerButton Button
     local dialog = createDialog(WIDTH)
     dialog.Question = addText(dialog, "GameFontNormalLarge")
     dialog.Explanation = addText(dialog, "GameFontHighlight")
@@ -147,6 +149,7 @@ local function createNewIdentityDialog()
 
     addButtons(dialog, LINK_BUTTONS)
     addText(dialog, "GameFontDisableSmall"):SetText(L["Nothing is shared until a character is linked."])
+    addButtons(dialog, { { "OtherComputerButton", L["I use Who's Who on another computer…"] } })
 
     dialog.LinkButton:SetScript("OnClick", function()
         local nickname = checkbox:GetChecked() and input:GetText() or ""
@@ -162,6 +165,12 @@ local function createNewIdentityDialog()
     dialog.NotThisCharacterButton:SetScript("OnClick", function()
         ns.Identity.Unlink(UnitGUID("player"))
         dialog:Hide()
+    end)
+    -- Leaves the character unregistered, as closing does: the identity taken may link it.
+    dialog.OtherComputerButton:SetScript("OnClick", function()
+        dialog:Hide()
+        IdentityDialogs.ImportTransfer:SetCode()
+        IdentityDialogs.ImportTransfer:Show()
     end)
 
     ---@param name string the character logged in, "First Surname"
@@ -181,6 +190,7 @@ local function createNewIdentityDialog()
         S.EditBox(dialog.NicknameInput)
         S.Button(dialog.LinkButton)
         S.Button(dialog.NotThisCharacterButton)
+        S.Button(dialog.OtherComputerButton)
     end)
     return dialog
 end
@@ -583,8 +593,14 @@ local function addCodeBox(dialog)
     inset:SetSize(WIDTH - 2 * SIDE_PADDING, CODE_BOX_HEIGHT)
     dialog.rows[#dialog.rows + 1] = { region = inset }
 
-    local input = CreateFrame("EditBox", nil, inset, "InputBoxScriptTemplate")
-    input:SetPoint("TOPLEFT", CODE_BOX_INSET, -CODE_BOX_INSET)
+    -- A text taller than the box stays inside it; the box itself is not clipped, its skin border lies outside it.
+    local clip = CreateFrame("Frame", nil, inset)
+    clip:SetPoint("TOPLEFT", CODE_BOX_INSET, -CODE_BOX_INSET)
+    clip:SetPoint("BOTTOMRIGHT", -CODE_BOX_INSET, CODE_BOX_INSET)
+    clip:SetClipsChildren(true)
+
+    local input = CreateFrame("EditBox", nil, clip, "InputBoxScriptTemplate")
+    input:SetPoint("TOPLEFT")
     input:SetSize(inset:GetWidth() - 2 * CODE_BOX_INSET, inset:GetHeight() - 2 * CODE_BOX_INSET)
     input:SetMultiLine(true)
     input:SetAutoFocus(false)
@@ -675,6 +691,51 @@ local function createLinkAccountDialog()
     return dialog
 end
 
+-- Other computers --------------------------------------------------------------------------------
+
+local function createImportTransferDialog()
+    ---@class WhosWho.ImportTransferDialog: WhosWho.PromptDialog
+    ---@field ImportButton Button
+    ---@field CancelButton Button
+    local dialog = createDialog(WIDTH)
+    addText(dialog, "GameFontNormalLarge"):SetText(L["Import from another computer"])
+    addText(dialog, "GameFontDisableSmall"):SetText(L["Paste the code shown on the Other computers page of your other computer."])
+
+    dialog.CodeInput = addCodeBox(dialog)
+    dialog.Error = addText(dialog, "GameFontHighlight")
+    dialog.Error:SetJustifyH("LEFT")
+    dialog.Error:SetText(RED_FONT_COLOR:WrapTextInColorCode(L["This is not a Who's Who code for another computer."]))
+    addText(dialog, "GameFontNormal"):SetText(L["This computer's identity and settings are replaced by the code's, and the interface reloads."])
+
+    addButtons(dialog, { { "ImportButton", L["Import"] }, { "CancelButton", CANCEL } })
+
+    dialog.ImportButton:SetScript("OnClick", function()
+        local transfer = ns.Codec.DecodeTransferCode(dialog.CodeInput:GetText())
+        if not (transfer and ns.Identity.Import(transfer.identity)) then
+            dialog.Error:Show()
+            layOut(dialog)
+            return
+        end
+        ns.Store.ImportSettings(transfer.settings)
+        ReloadUI()
+    end)
+    dialog.CancelButton:SetScript("OnClick", function() dialog:Hide() end)
+
+    function dialog:SetCode()
+        self.CodeInput:SetText("")
+        self.Error:Hide()
+        layOut(self)
+    end
+
+    ns.Skin.Apply(function(S)
+        S.Shell(dialog)
+        S.CloseButton(dialog.CloseButton)
+        S.Button(dialog.ImportButton)
+        S.Button(dialog.CancelButton)
+    end)
+    return dialog
+end
+
 IdentityDialogs.NewIdentity = createNewIdentityDialog()
 IdentityDialogs.LinkCharacter = createLinkCharacterDialog()
 IdentityDialogs.GuildRule = createGuildRuleDialog()
@@ -685,6 +746,7 @@ IdentityDialogs.NicknameRequest = createGuildRequestDialog({
 IdentityDialogs.MainRequest = createGuildRequestDialog({ { "AcceptButton", L["Accept"] }, { "RefuseButton", L["Refuse"] } })
 IdentityDialogs.GuildInvite = createGuildInviteDialog()
 IdentityDialogs.LinkAccount = createLinkAccountDialog()
+IdentityDialogs.ImportTransfer = createImportTransferDialog()
 
 ---Closes both first-login dialogs, leaving the character unanswered.
 function IdentityDialogs.HideLinkPrompts()

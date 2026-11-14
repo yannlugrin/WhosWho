@@ -53,11 +53,15 @@ end
 ---@type fun()[]
 local revisionListeners = {}
 
+local function revisionChanged()
+    for _, listener in ipairs(revisionListeners) do listener() end
+end
+
 local function nextRevision()
     local identity = data()
     identity.rev = identity.rev + 1
     identity.signatures = nil
-    for _, listener in ipairs(revisionListeners) do listener() end
+    revisionChanged()
 end
 
 -- Keys -------------------------------------------------------------------------------------------
@@ -682,6 +686,115 @@ end
 ---@return table<string, string>? by identity ID
 function Identity.AccountCharacters()
     return data().accountCharacters
+end
+
+-- Other computers --------------------------------------------------------------------------------
+
+local function copyTable(t)
+    local out = {}
+    for k, v in pairs(t) do out[k] = type(v) == "table" and copyTable(v) or v end
+    return out
+end
+
+---This account's identity as another computer takes it (Identity.Import): everything saved but the signatures, made
+---again there, and the last logout and the revision last announced, which are this computer's.
+---@return WhosWho.IdentityData
+function Identity.Transfer()
+    local transfer = copyTable(data())
+    transfer.signatures, transfer.lastLogout, transfer.lastBroadcastRevision = nil, nil, nil
+    return transfer
+end
+
+local function isOptional(value, valueType)
+    return value == nil or type(value) == valueType
+end
+
+local function isOwnCharacter(guid, character)
+    return ns.Record.IsGuid(guid) and ns.Record.IsCharacter(character)
+        and isOptional(character.linked, "boolean") and type(character.level) == "number"
+        and type(character.lastSeen) == "number" and isOptional(character.removedAt, "number")
+        and isOptional(character.loggedInAt, "number") and isOptional(character.guild, "table")
+end
+
+local function isAccountList(accounts)
+    if type(accounts) ~= "table" then return false end
+    for id, listed in pairs(accounts) do
+        if listed ~= true or not ns.Record.IsId(id) then return false end
+    end
+    return true
+end
+
+-- Whether a value is an identity another computer gave (Identity.Transfer): its key pair, and the fields this computer
+-- reads.
+local function isTransfer(transfer)
+    if type(transfer) ~= "table" then return false end
+    if not (ns.Record.IsId(transfer.seed) and ns.Record.IsId(transfer.id)) then return false end
+    if not (ns.Record.IsPositiveInteger(transfer.rev) and type(transfer.chars) == "table") then return false end
+    for guid, character in pairs(transfer.chars) do
+        if not isOwnCharacter(guid, character) then return false end
+    end
+    local main = transfer.main and transfer.chars[transfer.main]
+    if transfer.main ~= nil and not (main and main.linked) then return false end
+    if transfer.nickname ~= nil and not ns.Record.IsName(transfer.nickname) then return false end
+    if transfer.mainIdentityNickname ~= nil and not ns.Record.IsName(transfer.mainIdentityNickname) then return false end
+    if transfer.partOf ~= nil and not ns.Record.IsId(transfer.partOf) then return false end
+    if transfer.accounts ~= nil and not isAccountList(transfer.accounts) then return false end
+    if not (isOptional(transfer.accountCharacters, "table") and isOptional(transfer.enforcedLinkingOptIns, "table")
+        and isOptional(transfer.guilds, "table")) then
+        return false
+    end
+
+    return transfer.id == Crypto.ToHex(Crypto.Ed25519.PublicKey(Crypto.FromHex(transfer.seed)))
+end
+
+-- The identity IDs of the accounts an identity is linked to: its other accounts, or its main identity.
+local function linkedAccountIds(identity)
+    local ids = {}
+    for id in pairs(identity.accounts or {}) do ids[id] = true end
+    if identity.partOf then ids[identity.partOf] = true end
+    return ids
+end
+
+---Takes this account's identity from another computer (Identity.Transfer) in place of this computer's, which other
+---players forget once its characters announced the one taken. Of each character, the entry last played is kept, with
+---the other computer's link, unlink or "not this character"; one only this computer linked stays linked, in a new
+---revision. The last logout stays this computer's, and the next login announces.
+---@param transfer any
+---@return boolean ok false when it isn't an identity another computer gave
+function Identity.Import(transfer)
+    if not isTransfer(transfer) then return false end
+
+    local identity = data()
+    local linkedHere = false
+    for guid, character in pairs(identity.chars) do
+        local imported = transfer.chars[guid]
+        local registration = imported and imported.linked ~= nil and imported or character
+        if registration == character and character.linked then linkedHere = true end
+        local kept = (not imported or character.lastSeen > imported.lastSeen) and character or imported
+        kept.linked, kept.removedAt = registration.linked, registration.removedAt
+        transfer.chars[guid] = kept
+    end
+    transfer.main = transfer.main or findFirstLinked(transfer)
+
+    -- A link this computer's identity has and the one taken doesn't: released while its link code's character is known.
+    local accountsBefore, accountsAfter = linkedAccountIds(identity), linkedAccountIds(transfer)
+    for id in pairs(accountsBefore) do
+        if not accountsAfter[id] then ns.LinkedAccounts.Release(id) end
+    end
+    transfer.signatures, transfer.lastLogout, transfer.lastBroadcastRevision = nil, identity.lastLogout, nil
+    ns.data.identity = transfer
+    for id in pairs(accountsAfter) do
+        if not accountsBefore[id] then ns.LinkedAccounts.Hold(id) end
+    end
+    -- The person this computer knew under the identity taken is me.
+    ns.People.Forget(transfer.id)
+
+    if linkedHere then
+        nextRevision()
+    else
+        revisionChanged()
+    end
+    return true
 end
 
 -- Main and nickname ------------------------------------------------------------------------------

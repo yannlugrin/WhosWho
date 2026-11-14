@@ -422,6 +422,89 @@ do
     check(R.Validate(record), "both are optional: an older record has neither")
 end
 
+-- My identity taken by another computer ------------------------------------------------------------
+
+do
+    local I, R = ns.Identity, ns.Record
+    local G5 = "Player-70-0000000E"
+    local function copy(t)
+        local out = {}
+        for k, v in pairs(t) do out[k] = type(v) == "table" and copy(v) or v end
+        return out
+    end
+
+    -- The first computer: G1 my main, G2 linked, G3 unlinked, G4 never answered; a nickname and another account.
+    fresh()
+    clock = 100
+    I.EnsureKeys()
+    for guid, name in pairs({ [G1] = "Ann Main", [G2] = "Ann Alt", [G3] = "Ann Old", [G4] = "Ann New" }) do
+        I.Refresh(guid, name, NORMAL, MAGE, nil, 10)
+    end
+    I.Link(G1)
+    I.Link(G2)
+    I.Link(G3)
+    I.Unlink(G3)
+    I.SetNickname("Annie")
+    local otherAccount = ("%064x"):format(9)
+    I.AddAccount(otherAccount)
+    I.LoggedOut(G1)
+    I.SetLastBroadcastRevision(I.Revision())
+    local id, revision, firstRecord = I.Id(), I.Revision(), I.SignedRecord(true)
+    local transfer = I.Transfer()
+    check(transfer.id == id and transfer.seed and transfer.chars[G3].removedAt and transfer.accounts[otherAccount],
+        "the transfer holds the keys, the characters and the links")
+    check(transfer.signatures == nil and transfer.lastLogout == nil and transfer.lastBroadcastRevision == nil,
+        "but not the signatures, nor this computer's last logout and announcement")
+
+    -- The second computer made its own identity, with G2 last played there, G3 linked, G5 only linked there.
+    fresh()
+    clock = 200
+    I.EnsureKeys()
+    local secondId = I.Id()
+    I.Refresh(G2, "Ann Renamed", NORMAL, MAGE, nil, 12)
+    I.Refresh(G3, "Ann Old", NORMAL, MAGE, nil, 10)
+    I.Refresh(G5, "Ann Fifth", NORMAL, MAGE, nil, 10)
+    I.Link(G2)
+    I.Link(G3)
+    I.Link(G5)
+    I.LoggedOut(G5)
+    ns.People.Accept(firstRecord)
+    check(ns.People.Get(id) ~= nil, "this computer knew the first one's identity as a person")
+
+    local before = I.Revision()
+    check(not I.Import("x") and not I.Import({}) and I.Id() == secondId and I.Revision() == before,
+        "what isn't a transfer is refused, and changes nothing")
+    local wrong = copy(transfer)
+    wrong.seed = ("%064x"):format(1)
+    check(not I.Import(wrong) and I.Id() == secondId, "a seed that isn't the ID's is refused")
+    wrong = copy(transfer)
+    wrong.main = G4
+    check(not I.Import(wrong), "a main that isn't linked is refused")
+    wrong = copy(transfer)
+    wrong.chars[G1].classID = "mage"
+    check(not I.Import(wrong), "a character that isn't one is refused")
+
+    check(I.Import(copy(transfer)) and I.Id() == id and I.Nickname() == "Annie" and I.Main() == G1,
+        "the identity taken has the first computer's keys, nickname and main")
+    check(I.IsLinked(G1) and I.IsLinked(G2) and not I.IsLinked(G3) and I.IsRemoved(G3) and not I.IsRegistered(G4),
+        "the first computer's link, unlink and unanswered character are kept")
+    check(I.IsLinked(G5) and I.Revision() == revision + 1 and I.UnsignedRecord(true).chars[G5] ~= nil,
+        "a character only linked here stays linked, in a new revision")
+    check(I.Characters()[G2].name == "Ann Renamed" and I.Characters()[G2].level == 12,
+        "the entry last played is kept")
+    check(I.LastLogout().guid == G5 and I.LastBroadcastRevision() == nil,
+        "this computer's last logout is kept, and its next login announces")
+    check(I.Accounts()[otherAccount] and ns.People.Get(id) == nil, "the links come along, and I am no longer a person")
+    check(R.Verify(I.SignedRecord(true)), "the record is signed with the key taken")
+
+    -- Nothing linked only here: the same revision as the first computer's.
+    fresh()
+    I.EnsureKeys()
+    I.Refresh(G1, "Ann Main", NORMAL, MAGE, nil, 10)
+    I.Link(G1)
+    check(I.Import(copy(transfer)) and I.Revision() == revision, "the revision stays the first computer's")
+end
+
 -- The record of a guild's members ------------------------------------------------------------------
 
 fresh()

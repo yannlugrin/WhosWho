@@ -425,3 +425,35 @@ function Codec.Decode(text)
     local decode = PLAIN_DECODERS[messageType]
     return decode and decode(fieldsOrHeader)
 end
+
+-- Code for another computer ----------------------------------------------------------------------
+
+-- Tells a code for another computer from any other text, and its format from a later one.
+local TRANSFER_PREFIX = "WWC1:"
+
+---This account's identity and settings as text the player copies to another computer: serialized, compressed, and
+---encoded in letters, digits and brackets, after a prefix.
+---@param identity WhosWho.IdentityData from Identity.Transfer
+---@param settings WhosWho.Settings
+---@return string
+function Codec.TransferCode(identity, settings)
+    local value = { identity = identity, settings = settings }
+    return TRANSFER_PREFIX .. LibDeflate:EncodeForPrint(LibDeflate:CompressDeflate(LibSerialize:Serialize(value)))
+end
+
+---A code for another computer, its spaces and line breaks ignored; nil for a text that isn't one. Identity.Import checks
+---the identity.
+---@param text string
+---@return { identity: any, settings: table }?
+function Codec.DecodeTransferCode(text)
+    local encoded = text:gsub("%s+", "")
+    if encoded:sub(1, #TRANSFER_PREFIX) ~= TRANSFER_PREFIX then return nil end
+
+    local compressed = LibDeflate:DecodeForPrint(encoded:sub(#TRANSFER_PREFIX + 1))
+    local serialized = compressed and LibDeflate:DecompressDeflate(compressed)
+    if not serialized then return nil end
+
+    local ok, value = LibSerialize:Deserialize(serialized)
+    if not (ok and type(value) == "table" and type(value.settings) == "table") then return nil end
+    return value
+end
