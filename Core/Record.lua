@@ -27,6 +27,10 @@ Record.MAX_REVISION = 2 ^ 31 - 1
 ---@field guild WhosWho.GuildSharing
 ---@field accounts table<string, true>? by identity ID: the owner's other accounts, when this is their main identity
 ---@field partOf string? the ID of the owner's main identity, when this is another of their accounts
+---@field nicknameAt integer? server time when the owner last set or removed the nickname; with the general part
+---@field mainAt integer? server time when the main last changed; with the general part
+---@field basedOn integer? the revision of the owner's other computer's record this one includes: the last one merged
+---@field computer string? the tag of the owner's computer that made the record, 4 hex characters
 
 ---What the owner allows within the guilds of their characters, and, in the record sent to a guild's members, that guild's
 ---entry: what the owner says there.
@@ -36,6 +40,8 @@ Record.MAX_REVISION = 2 ^ 31 - 1
 ---@field main string? GUID of the character that guild shows the identity under, one of chars; nil: the record's main
 ---@field nickname string? the identity's nickname in that guild; nil: the record's nickname
 ---@field forced table<string, true>? by GUID: the characters in that guild its rule adds, also in chars
+---@field mainAt integer? server time when the owner last chose the character that guild shows them under
+---@field nicknameAt integer? server time when the owner last set or removed their nickname in that guild
 
 ---An identity record with its signature.
 ---@class WhosWho.SignedIdentityRecord: WhosWho.IdentityRecord
@@ -51,6 +57,7 @@ Record.RULESET = { Normal = 1, PvP = 2, RP = 3, Hardcore = 4 }
 ---@field classID integer the game's class ID, as UnitClass returns it
 ---@field raceID integer? the game's race ID, as UnitRace returns it; absent from older records
 ---@field maxLevelAt number? seconds, from time(): when it reached the highest level, absent when not known
+---@field linkedAt integer? server time when it was last linked; absent when not linked or linked before it was kept
 
 -- Names ------------------------------------------------------------------------------------------
 
@@ -145,7 +152,8 @@ local function isOptionalPositiveInteger(n)
     return n == nil or Record.IsPositiveInteger(n)
 end
 
----A character as a record lists it: name, ruleset and class, race and when it reached the highest level optional.
+---A character as a record lists it: name, ruleset and class; race, when it reached the highest level and when it was
+---linked optional.
 ---@param character any
 ---@return boolean
 function Record.IsCharacter(character)
@@ -155,13 +163,18 @@ function Record.IsCharacter(character)
         and Record.IsClassID(character.classID)
         and isOptionalPositiveInteger(character.raceID)
         and isOptionalPositiveInteger(character.maxLevelAt)
+        and isOptionalPositiveInteger(character.linkedAt)
 end
 
 -- The record's guild part: the consent, and, sent to a guild's members, that guild's entry, its characters among chars.
 local function isGuildSharing(guild, chars)
     if type(guild) ~= "table" or type(guild.consent) ~= "boolean" then return false end
-    if guild.id == nil then return guild.main == nil and guild.nickname == nil and guild.forced == nil end
+    if guild.id == nil then
+        return guild.main == nil and guild.nickname == nil and guild.forced == nil and guild.mainAt == nil
+            and guild.nicknameAt == nil
+    end
     if not Record.IsPositiveInteger(guild.id) then return false end
+    if not (isOptionalPositiveInteger(guild.mainAt) and isOptionalPositiveInteger(guild.nicknameAt)) then return false end
     if guild.main ~= nil and not chars[guild.main] then return false end
     if guild.nickname ~= nil and not Record.IsName(guild.nickname) then return false end
     if guild.forced ~= nil then
@@ -216,6 +229,11 @@ function Record.Validate(record)
     if record.accounts ~= nil and not isAccountList(record.accounts, record.id) then return false, "accounts" end
     if record.partOf ~= nil and not isOtherIdentity(record.partOf, record.id) then return false, "partOf" end
     if record.accounts ~= nil and record.partOf ~= nil then return false, "partOf" end
+    if not (isOptionalPositiveInteger(record.nicknameAt) and isOptionalPositiveInteger(record.mainAt)) then
+        return false, "times"
+    end
+    if not isOptionalPositiveInteger(record.basedOn) then return false, "basedOn" end
+    if record.computer ~= nil and not isHex(record.computer, 4) then return false, "computer" end
 
     if count == 0 then
         if record.main ~= nil then return false, "main" end

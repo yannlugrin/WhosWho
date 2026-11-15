@@ -14,7 +14,9 @@ ns.Identity = Identity
 ---@field seed string? private key, 64 hex characters
 ---@field rev integer
 ---@field nickname string? override; the main character's name is shown otherwise
+---@field nicknameAt integer? server time when I last set or removed the nickname
 ---@field main string? GUID of the main character, always a linked one
+---@field mainAt integer? server time when the main last changed
 ---@field chars table<string, WhosWho.OwnCharacter> by GUID
 ---@field accounts table<string, true>? by identity ID: my other accounts, when this is my main identity
 ---@field partOf string? the ID of my main identity, when this is another of my accounts
@@ -25,13 +27,15 @@ ns.Identity = Identity
 ---@field guilds table<integer, WhosWho.OwnGuildEntry>? by club ID: what I say in that guild, in its members' record
 ---@field lastLogout { guid: string, at: number }? the account's last logout or /reload: the character, and when (time())
 ---@field lastBroadcastRevision integer? the revision my last announcement to every audience that answers a GET carried
+---@field basedOn integer? my other computer's revision this identity includes: the last record merged, or the code's
 
 ---@class WhosWho.OwnCharacter: WhosWho.Character
 ---@field linked boolean? nil until the character is registered in the identity, linked or not
 ---@field level integer at the end of the last session
 ---@field lastSeen number seconds, from time(): end of the last session (or its start, after a crash)
 ---@field guild WhosWho.OwnCharacterGuild? the character's guild
----@field removedAt number? seconds, from time(): when it was unlinked after being linked; it declares no identity (NOID)
+---@field linkedAt integer? server time when it was last linked
+---@field removedAt number? server time when it was unlinked after being linked; it declares no identity (NOID)
 ---@field loggedInAt number? seconds, from time(): when its current or last session started; a /reload keeps it
 
 ---@class WhosWho.OwnCharacterGuild
@@ -42,7 +46,9 @@ ns.Identity = Identity
 ---What I say in one guild, which its members get in my record (Record: the guild's entry).
 ---@class WhosWho.OwnGuildEntry
 ---@field main string? GUID of the character of mine in that guild it shows me under, as I chose
+---@field mainAt integer? server time when I last chose that character
 ---@field nickname string? my nickname in that guild
+---@field nicknameAt integer? server time when I last set or removed my nickname in that guild
 ---@field answered table<string, integer>? by request kind: when the guild's request I last answered was made; never sent
 
 ---@return WhosWho.IdentityData
@@ -384,7 +390,7 @@ function Identity.SetGuildMain(guid)
     if not clubId then return end
     local entry = ownGuildEntry(clubId)
     if entry.main == guid then return end
-    entry.main = guid
+    entry.main, entry.mainAt = guid, GetServerTime()
     nextRevision()
 end
 
@@ -399,7 +405,7 @@ function Identity.SetGuildNickname(clubId, nickname)
 
     local entry = ownGuildEntry(clubId)
     if entry.nickname ~= clean then
-        entry.nickname = clean
+        entry.nickname, entry.nicknameAt = clean, GetServerTime()
         nextRevision()
     end
     return true
@@ -489,6 +495,16 @@ local function findFirstLinked(identity)
     return first
 end
 
+local function setMain(identity, guid)
+    if identity.main == guid then return end
+    identity.main, identity.mainAt = guid, GetServerTime()
+end
+
+local function setNickname(identity, nickname)
+    if identity.nickname == nickname then return end
+    identity.nickname, identity.nicknameAt = nickname, GetServerTime()
+end
+
 local function setLinked(guid, linked)
     local identity = data()
     local character = identity.chars[guid]
@@ -498,9 +514,10 @@ local function setLinked(guid, linked)
     character.linked = linked
     if wasLinked == linked then return end
 
-    if linked and not identity.main then identity.main = guid end
-    if not linked and identity.main == guid then identity.main = findFirstLinked(identity) end
-    character.removedAt = not linked and time() or nil
+    if linked and not identity.main then setMain(identity, guid) end
+    if not linked and identity.main == guid then setMain(identity, findFirstLinked(identity)) end
+    if linked then character.linkedAt = GetServerTime() end
+    character.removedAt = not linked and GetServerTime() or nil
     nextRevision()
 end
 
@@ -533,11 +550,13 @@ function Identity.Forget()
     if not unlinked[1] and not identity.nickname and not identity.accounts and not identity.partOf then return end
 
     local linkedAccounts = ns.LinkedAccounts.List()
-    identity.main, identity.nickname, identity.accounts, identity.partOf = nil, nil, nil, nil
+    setMain(identity, nil)
+    setNickname(identity, nil)
+    identity.accounts, identity.partOf = nil, nil
     -- Each account is released while the character its link code named is still known: it is told after.
     for _, account in ipairs(linkedAccounts) do ns.LinkedAccounts.Release(account.id) end
     identity.accountCharacters, identity.mainIdentityNickname = nil, nil
-    for _, character in ipairs(unlinked) do character.removedAt = time() end
+    for _, character in ipairs(unlinked) do character.removedAt = GetServerTime() end
     nextRevision()
 end
 
@@ -737,6 +756,10 @@ local function isTransfer(transfer)
     local main = transfer.main and transfer.chars[transfer.main]
     if transfer.main ~= nil and not (main and main.linked) then return false end
     if transfer.nickname ~= nil and not ns.Record.IsName(transfer.nickname) then return false end
+    if not (isOptional(transfer.nicknameAt, "number") and isOptional(transfer.mainAt, "number")
+        and isOptional(transfer.basedOn, "number")) then
+        return false
+    end
     if transfer.mainIdentityNickname ~= nil and not ns.Record.IsName(transfer.mainIdentityNickname) then return false end
     if transfer.partOf ~= nil and not ns.Record.IsId(transfer.partOf) then return false end
     if transfer.accounts ~= nil and not isAccountList(transfer.accounts) then return false end
@@ -772,10 +795,11 @@ function Identity.Import(transfer)
         local registration = imported and imported.linked ~= nil and imported or character
         if registration == character and character.linked then linkedHere = true end
         local kept = (not imported or character.lastSeen > imported.lastSeen) and character or imported
-        kept.linked, kept.removedAt = registration.linked, registration.removedAt
+        kept.linked, kept.linkedAt, kept.removedAt = registration.linked, registration.linkedAt, registration.removedAt
         transfer.chars[guid] = kept
     end
-    transfer.main = transfer.main or findFirstLinked(transfer)
+    if not transfer.main then setMain(transfer, findFirstLinked(transfer)) end
+    transfer.basedOn = transfer.rev
 
     -- A link this computer's identity has and the one taken doesn't: released while its link code's character is known.
     local accountsBefore, accountsAfter = linkedAccountIds(identity), linkedAccountIds(transfer)
@@ -814,7 +838,7 @@ function Identity.SetMain(guid)
 
     local identity = data()
     if identity.main ~= guid then
-        identity.main = guid
+        setMain(identity, guid)
         nextRevision()
     end
     return true
@@ -849,13 +873,19 @@ function Identity.SetNickname(nickname)
 
     local identity = data()
     if identity.nickname ~= clean then
-        identity.nickname = clean
+        setNickname(identity, clean)
         nextRevision()
     end
     return true
 end
 
 -- Record -----------------------------------------------------------------------------------------
+
+-- This computer's tag in my records, drawn the first time: whether two records of mine were made by one computer.
+local function computerTag()
+    ns.data.computer = ns.data.computer or ("%04x"):format(fastrandom(0, 0xffff))
+    return ns.data.computer
+end
 
 ---@return integer
 function Identity.Revision()
@@ -946,7 +976,7 @@ function Identity.UnsignedRecord(general, clubId, ruleset)
         local character = identity.chars[guid]
         chars[guid] = {
             name = character.name, ruleset = character.ruleset, classID = character.classID, raceID = character.raceID,
-            maxLevelAt = character.maxLevelAt,
+            maxLevelAt = character.maxLevelAt, linkedAt = character.linked and character.linkedAt or nil,
         }
         if included[guid] then
             forced = forced or {}
@@ -957,6 +987,7 @@ function Identity.UnsignedRecord(general, clubId, ruleset)
     local guild = { consent = ns.Scopes.Get("guild") }
     if clubId and (guildMain or forced or entry.nickname) then
         guild.id, guild.main, guild.nickname, guild.forced = clubId, guildMain, entry.nickname, forced
+        guild.mainAt, guild.nicknameAt = entry.mainAt, entry.nicknameAt
     end
 
     local accounts
@@ -967,6 +998,8 @@ function Identity.UnsignedRecord(general, clubId, ruleset)
     return {
         v = ns.Record.VERSION, id = identity.id, rev = identity.rev, nickname = general and shownNickname(identity) or nil,
         main = main, chars = chars, guild = guild, accounts = accounts, partOf = general and identity.partOf or nil,
+        nicknameAt = general and identity.nicknameAt or nil, mainAt = general and identity.mainAt or nil,
+        basedOn = identity.basedOn, computer = computerTag(),
     }
 end
 

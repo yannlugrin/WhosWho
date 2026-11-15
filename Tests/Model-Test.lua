@@ -122,6 +122,11 @@ do
     check(not I.SetMain(G4), "an unlinked character cannot be the main")
     check(I.SetMain(G1) and I.Main() == G1 and I.Revision() == serverTime + 7, "main changed, revision bumped")
     check(I.Nickname() == "Yann", "the override stays when the main changes")
+    local dated = I.UnsignedRecord(true)
+    check(dated.mainAt == serverTime and dated.nicknameAt == serverTime and dated.chars[G1].linkedAt == serverTime
+        and dated.chars[G2].linkedAt == serverTime and dated.computer:find("^%x%x%x%x$") and dated.basedOn == nil,
+        "the record dates the main, the nickname and each link, and tags this computer; nothing merged yet")
+    check(I.UnsignedRecord(true).computer == dated.computer, "the computer's tag stays")
 
     local unsignedRecord = I.UnsignedRecord(true)
     check(ns.Record.Validate(unsignedRecord), "own record is valid: " .. tostring((select(2, ns.Record.Validate(unsignedRecord)))))
@@ -213,6 +218,18 @@ do
     check(not R.Validate(r), "26-character name refused")
     r = base(); r.v = R.VERSION + 1
     check(select(2, R.Validate(r)) == "version", "a later version refused: it may hold a field not to ignore")
+    r = base(); r.chars[G1].linkedAt, r.nicknameAt, r.mainAt, r.basedOn, r.computer = 5, 6, 7, 8, "0f3a"
+    check(R.Validate(r), "dates of the link, the nickname and the main, the revision merged and the computer's tag")
+    r = base(); r.chars[G1].linkedAt = 1.5
+    check(select(2, R.Validate(r)) == "character", "a fractional link date refused")
+    r = base(); r.mainAt = 0
+    check(select(2, R.Validate(r)) == "times", "a main date of 0 refused")
+    r = base(); r.basedOn = "8"
+    check(select(2, R.Validate(r)) == "basedOn", "a revision merged given as text refused")
+    r = base(); r.computer = "0F3A"
+    check(select(2, R.Validate(r)) == "computer", "a computer's tag in capitals refused")
+    r = base(); r.guild.nicknameAt = 5
+    check(select(2, R.Validate(r)) == "guild", "a guild nickname date without the guild refused")
     r = base(); r.v = 1
     check(select(2, R.Validate(r)) == "version", "a record from 0.2.0, signed over a fixed list of fields, refused")
     r = base(); r.main = nil
@@ -471,6 +488,7 @@ do
     I.Link(G3)
     I.Link(G5)
     I.LoggedOut(G5)
+    local secondTag = I.UnsignedRecord(true).computer
     ns.People.Accept(firstRecord)
     check(ns.People.Get(id) ~= nil, "this computer knew the first one's identity as a person")
 
@@ -499,6 +517,8 @@ do
         "this computer's last logout is kept, and its next login announces")
     check(I.Accounts()[otherAccount] and ns.People.Get(id) == nil, "the links come along, and I am no longer a person")
     check(R.Verify(I.SignedRecord(true)), "the record is signed with the key taken")
+    check(I.UnsignedRecord(true).basedOn == revision and I.UnsignedRecord(true).computer == secondTag,
+        "the identity taken includes the code's revision, and the record keeps this computer's tag")
 
     -- Nothing linked only here: the same revision as the first computer's.
     fresh()
@@ -592,6 +612,7 @@ do
         "a guild nickname bumps, and gives the guild a record of its own")
     check(I.SetGuildNickname(8, "Annie") and I.Revision() == revision + 1, "the same nickname again doesn't")
     local guild = I.UnsignedRecord(true, 8, NORMAL)
+    check(guild.guild.nicknameAt == serverTime and guild.guild.mainAt == nil, "its entry dates the guild nickname")
     check(R.Validate(guild) and guild.guild.id == 8 and guild.guild.nickname == "Annie" and guild.guild.main == nil
         and guild.guild.forced == nil and count(guild.chars) == 2,
         "its entry holds the nickname, no guild main and no forced character: the guild doesn't enforce linking")
@@ -604,8 +625,9 @@ do
         "a nickname too long is refused")
 
     I.SetGuildMain(G2)
-    check(I.Revision() == revision + 2 and I.UnsignedRecord(true, 8, NORMAL).guild.main == G2,
-        "the guild main I chose, my main being in the guild too")
+    check(I.Revision() == revision + 2 and I.UnsignedRecord(true, 8, NORMAL).guild.main == G2
+        and I.UnsignedRecord(true, 8, NORMAL).guild.mainAt == serverTime,
+        "the guild main I chose, my main being in the guild too, dated")
     I.SetGuildMain(G2)
     check(I.Revision() == revision + 2, "choosing it again doesn't bump")
     I.SetGuildMain(G3)
@@ -1288,7 +1310,7 @@ do
     check(I.AnnouncedRevision(G1) == I.Revision(), "a linked character announces the current revision")
     check(not I.IsRemoved(G2), "a character never linked declares nothing either")
     I.Unlink(G1)
-    check(I.AnnouncedRevision(G1) == nil and I.IsRemoved(G1) and ns.data.identity.chars[G1].removedAt == time(),
+    check(I.AnnouncedRevision(G1) == nil and I.IsRemoved(G1) and ns.data.identity.chars[G1].removedAt == serverTime,
         "an unlinked character announces nothing, it declares no identity, from its removal time")
     I.Link(G1)
     check(I.AnnouncedRevision(G1) == I.Revision() and not I.IsRemoved(G1),

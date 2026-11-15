@@ -13,6 +13,7 @@ ns.Store = Store
 ---Account-wide saved data (WhosWhoDB.global), the table every model module works on.
 ---@class WhosWho.Data
 ---@field identity WhosWho.IdentityData
+---@field computer string? this computer's tag in my records, 4 hex characters; not in the code for another computer
 ---@field people table<string, WhosWho.Person> by identity ID
 ---@field linkedAccounts table<string, WhosWho.LinkedAccount> by identity ID: what I hold of my other accounts
 ---@field nextManual integer number of the next manual person ("M<n>")

@@ -195,20 +195,27 @@ Identity record (shared)
   rev       revision: server time of the change, or one more than the previous one; at most 2^31 - 1
   nickname  optional override; the main character's name is shown otherwise
   main      GUID of the main character, one of chars; absent when chars is empty
-  chars     { [guid] = { name, ruleset, classID, raceID, maxLevelAt } }   characters the owner declares;
+  chars     { [guid] = { name, ruleset, classID, raceID, maxLevelAt, linkedAt } }   characters the owner declares;
             ruleset one of Record.RULESET, classID a class the game knows; raceID the game's race ID
             (UnitRace), maxLevelAt when it reached the highest level (time()), both optional (older
-            records have neither; maxLevelAt absent when not known)
+            records have neither; maxLevelAt absent when not known); linkedAt the server time it was last
+            linked, optional (absent for a character the guild's rule adds, or linked before it was kept)
   guild     { consent }   consent: the record may be passed on to the members of the guilds of the owner's
             characters; it is the owner's Guild scope, so changing that scope makes a new revision
             In the record sent to a guild's members, that guild's entry too: id (its club ID), main
             (the character it shows me under, when not my main), forced (the set of my characters in
-            it that its rule adds, also in chars); absent when the entry would say nothing
+            it that its rule adds, also in chars), mainAt and nicknameAt (the server times I last chose
+            that guild main and set or removed my nickname there, optional); absent when the entry would
+            say nothing
             (see Guild Sharing, Enforced linking; Contents per Audience)
   accounts  optional, on the owner's main identity: { [id] = true }, the identity IDs of the owner's other
             accounts, from one to Record.MAX_ACCOUNTS (8), never the record's own; general part only
   partOf    optional, on another of the owner's accounts: the identity ID of their main identity, never the
             record's own and never with accounts; general part only
+  nicknameAt, mainAt  optional: the server times the owner last set or removed the nickname, and the main last
+            changed; general part only (see Other Computers)
+  basedOn   optional: the revision of the owner's other computer's record this one includes (see Other Computers)
+  computer  optional: the tag of the owner's computer that made the record, 4 hex characters (see Other Computers)
   sig       signature over every other field (see Signed bytes)
 ```
 
@@ -255,6 +262,8 @@ Saved variables stay on the computer that wrote them: on another computer, the s
 `Codec.DecodeTransferCode` ignores spaces and line breaks; `Identity.Import` checks the identity (key pair, revision, characters, main, links) before changing anything. A refused code shows in red in the dialog. A code taken replaces this computer's identity: of each character, the entry last played (`lastSeen`) is kept, with the other computer's link, unlink or "not this character" (`linked`, `removedAt`); a character only this computer linked stays linked, in a new revision, and the main is the code's, otherwise the first linked one. The links to my other accounts this computer had and the code doesn't are released, the code's are held (`LinkedAccounts.Release`, `LinkedAccounts.Hold`), and the person this computer knew under the identity taken is forgotten. The last logout stays this computer's and the revision last announced is cleared, so the next login announces. `Store.ImportSettings` then copies each setting the defaults know, of the same type, and the interface reloads. The settings can differ afterwards.
 
 My revision is the server time of the change, or one more than the previous revision when that is later (`nextRevision` in `Identity`): of two computers, the one that changed the identity last has the higher revision, and everyone ends up with its record. A change made on the other computer before it is lost.
+
+So that my other computer can merge a record of mine instead of losing its own changes, the record dates what it says, in server time: each linked character's `linkedAt`, the nickname's and the main's times (`nicknameAt`, `mainAt`, general part only), and in a guild's entry, the times I chose its guild main and set my nickname there. Unlinking dates the character's `removedAt` in server time too. `basedOn` is the revision of my other computer's record this identity includes: the code's revision after an import. `computer` is a tag drawn once per computer (`ns.data.computer`, outside the identity, so the code doesn't copy it): two records of mine with different tags come from two computers. Versions before these fields keep and pass them on, verified, like any field a later version adds.
 
 This computer's former identity is never retired: players move each of its characters to the identity taken when that character announces it (see Character Confirmations), and forget the former one once it has no character left. The people this computer knows, with my nicknames and notes, don't move.
 
@@ -579,11 +588,12 @@ The public key is the identity ID, and records can be relayed by anyone. A signa
 AceDB (defaults in `Core/Store.lua`). Data is account-wide, in `WhosWhoDB.global`:
 
 ```
-identity    id (public key, hex), seed (private key, hex), rev, nickname (override), main (GUID),
-            chars = { [guid] = { name, ruleset, classID, level, lastSeen, linked = nil | true | false,
+identity    id (public key, hex), seed (private key, hex), rev, nickname (override), nicknameAt, main (GUID), mainAt,
+            chars = { [guid] = { name, ruleset, classID, level, lastSeen, linked = nil | true | false, linkedAt,
                                  guild = { id (club ID), joinedAt (when it joined it, see Workarounds),
                                            main (true: the guild main I chose, see Enforced linking) },
-                                 removedAt (when it was unlinked after being linked, so it sends NOID, see Removals),
+                                 removedAt (server time when it was unlinked after being linked, so it sends NOID,
+                                 see Removals),
                                  loggedInAt (when its current or last session started, kept across /reload) } },
             signatures = { [SHA-512 of the bytes] = signature } (the current revision's records, everyone's and each
             guild's members': a signature from an older record format is made again),
@@ -592,7 +602,9 @@ identity    id (public key, hex), seed (private key, hex), rev, nickname (overri
             accountCharacters = { [id] = name } (the character each linked account's link code named; see Other Accounts),
             mainIdentityNickname (on another of my accounts, what my main identity goes by; see Other Accounts),
             lastLogout = { guid, at } (the account's last logout or /reload), lastBroadcastRevision (the revision my
-            last announcement to every audience with acceptsGet = 1 carried; both for the quick relog, see Announcements)
+            last announcement to every audience with acceptsGet = 1 carried; both for the quick relog, see Announcements),
+            basedOn (the revision of my other computer's record this identity includes; see Other Computers)
+computer    this computer's tag in my records, 4 hex characters, drawn the first time a record is built (see Other Computers)
 people      { [identityID or "M<n>" or "G<hex>"] = { id (the same as the key), signedRecord (shared only), nickname (the player's own, or the guild's),
                                    customNickname, note, main,
                                    chars = { [guid] = { name, ruleset, classID, state (confirmed | listed | relayed | added | guild), level, lastSeen,
