@@ -297,6 +297,7 @@ Needs one account on two computers (or a copy of the WTF folder without `WhosWho
 - Paste the first computer's code, **Import**: the interface reloads, **My identity** shows the first computer's nickname, main and characters, and the settings changed on the first computer show here.
 - Second computer, after linking a character there first (a second identity), then importing: that character is still linked, in the identity taken. B shows one person within seconds, without the second identity.
 - A character unlinked on the first computer and linked on the second: after the import, it is unlinked.
+- After the import, change the nickname on the first computer, log out, then change it on the second: B shows the second computer's nickname.
 
 ## Still to Test
 

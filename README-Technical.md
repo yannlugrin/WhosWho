@@ -192,7 +192,7 @@ Any identity can carry **my nickname** (`People.Rename`), shared ones included. 
 Identity record (shared)
   v         format version (Record.VERSION, 2)
   id        identity ID: the public key, hex
-  rev       revision, +1 on every change, at most 2^31 - 1
+  rev       revision: server time of the change, or one more than the previous one; at most 2^31 - 1
   nickname  optional override; the main character's name is shown otherwise
   main      GUID of the main character, one of chars; absent when chars is empty
   chars     { [guid] = { name, ruleset, classID, raceID, maxLevelAt } }   characters the owner declares;
@@ -253,6 +253,8 @@ Another player's accounts join when the records I hold declare each other (`Peop
 Saved variables stay on the computer that wrote them: on another computer, the same account starts with no identity. **Settings › Who's Who › Other computers** shows this computer's code once **Show the code** is clicked, hidden again each time the page shows, since the code holds the private key: `Codec.TransferCode` serializes, compresses and encodes for print (`LibDeflate:EncodeForPrint`, letters, digits and brackets) my identity as `Identity.Transfer` gives it, everything saved but the signatures, the last logout and the revision last announced, together with the settings, after the prefix `WWC1:`. About 1 KB for 50 characters. **Import a code…** there, and **I use Who's Who on another computer…** in the first-login dialog (`IdentityDialogs.NewIdentity`, leaving the character unregistered), open `IdentityDialogs.ImportTransfer`.
 
 `Codec.DecodeTransferCode` ignores spaces and line breaks; `Identity.Import` checks the identity (key pair, revision, characters, main, links) before changing anything. A refused code shows in red in the dialog. A code taken replaces this computer's identity: of each character, the entry last played (`lastSeen`) is kept, with the other computer's link, unlink or "not this character" (`linked`, `removedAt`); a character only this computer linked stays linked, in a new revision, and the main is the code's, otherwise the first linked one. The links to my other accounts this computer had and the code doesn't are released, the code's are held (`LinkedAccounts.Release`, `LinkedAccounts.Hold`), and the person this computer knew under the identity taken is forgotten. The last logout stays this computer's and the revision last announced is cleared, so the next login announces. `Store.ImportSettings` then copies each setting the defaults know, of the same type, and the interface reloads. The settings can differ afterwards.
+
+My revision is the server time of the change, or one more than the previous revision when that is later (`nextRevision` in `Identity`): of two computers, the one that changed the identity last has the higher revision, and everyone ends up with its record. A change made on the other computer before it is lost.
 
 This computer's former identity is never retired: players move each of its characters to the identity taken when that character announces it (see Character Confirmations), and forget the former one once it has no character left. The people this computer knows, with my nicknames and notes, don't move.
 

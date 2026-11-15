@@ -5,13 +5,14 @@
 local root = (arg and arg[1]) or "."
 dofile(root .. "/Tests/Support/Bit.lua")
 
--- Game functions read by the model. time() is a clock the tests set.
+-- Game functions read by the model. time() and GetServerTime() are clocks the tests set.
 local clock = 0
+local serverTime = 1800000000
 GetCursorPosition = function() return 0.5, 0.25 end
 debugprofilestop = os.clock
 GetTime = os.clock
 time = function() return clock end
-GetServerTime = os.time
+GetServerTime = function() return serverTime end
 UnitGUID = function() return "Player-70-00000001" end
 fastrandom = math.random
 C_CreatureInfo = { GetClassInfo = function(classID) if classID <= 13 then return {} end end }
@@ -88,38 +89,38 @@ do
     check(I.Nickname() == nil, "no nickname while no character is linked")
     I.Link(G2)
     I.Link(G1)
-    check(I.Revision() == 3, "each link bumps the revision")
+    check(I.Revision() == serverTime + 1, "each link bumps the revision, past the server time within the same second")
     check(I.LinkedCount() == 2, "linked characters counted")
     check(I.Main() == G2, "the first linked character becomes the main")
     check(I.Nickname() == "Okrãg Sorn", "without override, the nickname is the main character's name")
     I.Link(G1)
-    check(I.Revision() == 3, "linking twice does not bump")
+    check(I.Revision() == serverTime + 1, "linking twice does not bump")
     I.Refresh(G1, "Alt Renamed", PVP, MAGE, nil, 10)
-    check(I.Revision() == 4, "renaming a linked character bumps")
+    check(I.Revision() == serverTime + 2, "renaming a linked character bumps")
     I.Refresh(G1, "Alt Renamed", NORMAL, MAGE, nil, 10)
-    check(I.Revision() == 5, "a linked character moving ruleset bumps")
+    check(I.Revision() == serverTime + 3, "a linked character moving ruleset bumps")
     I.Refresh(G1, "Alt Renamed", NORMAL, ROGUE, nil, 10)
-    check(I.Revision() == 5 and I.UnsignedRecord(true).chars[G1].classID == MAGE, "class kept from the first touch")
+    check(I.Revision() == serverTime + 3 and I.UnsignedRecord(true).chars[G1].classID == MAGE, "class kept from the first touch")
     clock = 2
     I.Refresh(G1, "Alt Renamed", NORMAL, MAGE, nil, 11)
-    check(I.Revision() == 5, "level and last seen do not bump")
+    check(I.Revision() == serverTime + 3, "level and last seen do not bump")
     check(ns.data.identity.chars[G1].level == 11 and ns.data.identity.chars[G1].lastSeen == 2,
         "level and last seen refreshed at login")
     clock = 3
     I.Seen(G1, 12)
-    check(ns.data.identity.chars[G1].level == 12 and ns.data.identity.chars[G1].lastSeen == 3 and I.Revision() == 5,
+    check(ns.data.identity.chars[G1].level == 12 and ns.data.identity.chars[G1].lastSeen == 3 and I.Revision() == serverTime + 3,
         "level and last seen refreshed at logout, record unchanged")
 
     check(I.SetNickname("  Yann "), "nickname accepted")
-    check(I.Nickname() == "Yann" and I.Revision() == 6, "nickname cleaned, revision bumped")
+    check(I.Nickname() == "Yann" and I.Revision() == serverTime + 4, "nickname cleaned, revision bumped")
     check(not I.SetNickname("x"), "short nickname refused")
     check(I.Nickname() == "Yann", "refused nickname leaves the old one")
-    check(I.SetNickname(nil) and I.Nickname() == "Okrãg Sorn" and I.Revision() == 7, "removing the override falls back to the main")
+    check(I.SetNickname(nil) and I.Nickname() == "Okrãg Sorn" and I.Revision() == serverTime + 5, "removing the override falls back to the main")
     check(I.UnsignedRecord(true).nickname == nil, "the main's name is not copied into the record's nickname")
     I.SetNickname("Yann")
 
     check(not I.SetMain(G4), "an unlinked character cannot be the main")
-    check(I.SetMain(G1) and I.Main() == G1 and I.Revision() == 9, "main changed, revision bumped")
+    check(I.SetMain(G1) and I.Main() == G1 and I.Revision() == serverTime + 7, "main changed, revision bumped")
     check(I.Nickname() == "Yann", "the override stays when the main changes")
 
     local unsignedRecord = I.UnsignedRecord(true)
@@ -147,8 +148,10 @@ do
     tampered.chars[G2].junk = "added by a relay"
     check(not ns.Record.Verify(tampered), "a field added to a character breaks the signature check")
 
+    serverTime = serverTime + 60
     I.Unlink(G1)
-    check(count(I.UnsignedRecord(true).chars) == 1 and I.Revision() == 10, "unlinking removes the character and bumps")
+    check(count(I.UnsignedRecord(true).chars) == 1 and I.Revision() == serverTime,
+        "unlinking removes the character and bumps: a later change takes the server time")
     check(I.Main() == G2, "unlinking the main makes another linked character the main")
     check(I.SignedRecord(true).sig ~= signed.sig and ns.Record.Verify(I.SignedRecord(true)), "new revision signed again")
 

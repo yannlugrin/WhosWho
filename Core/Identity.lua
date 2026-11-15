@@ -57,9 +57,10 @@ local function revisionChanged()
     for _, listener in ipairs(revisionListeners) do listener() end
 end
 
+-- Server time: of two computers playing the account, the one that changed it last has the higher revision.
 local function nextRevision()
     local identity = data()
-    identity.rev = identity.rev + 1
+    identity.rev = math.max(GetServerTime(), identity.rev + 1)
     identity.signatures = nil
     revisionChanged()
 end

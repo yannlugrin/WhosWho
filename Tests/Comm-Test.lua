@@ -1997,7 +1997,7 @@ local niaRevision = nia.ns.Identity.Revision()
 clearLog()
 nia.ns.Identity.SetEnforcedLinkingOptIn(GUILD3, true)
 run(60)
-check(nia.ns.Identity.Revision() == niaRevision + 1 and not nia.ns.Scopes.EnforcedLinkingChoiceNeeded(),
+check(nia.ns.Identity.Revision() > niaRevision and not nia.ns.Scopes.EnforcedLinkingChoiceNeeded(),
     "she opts in: a new revision")
 check(sent({ from = "Nia Main", type = "ANNOUNCE", distribution = "GUILD" }) == 1
     and sent({ from = "Nia Main", type = "ANNOUNCE", target = "Oli Main" }) == 0,
@@ -2253,7 +2253,7 @@ do
     world.characters["Lux Renamed"] = luxAlt
     local luxOnAlt = login(luxAccount, luxAlt)
     run(120)
-    check(luxOnAlt.ns.Identity.Revision() == luxRevision + 1
+    check(luxOnAlt.ns.Identity.Revision() > luxRevision
         and kai.ns.People.Get(luxId).signedRecord.chars[luxAlt.guid].name == "Lux Renamed",
         "renamed, a character the rule adds starts a new revision: the guild gets its new name")
     logout(luxOnAlt)
@@ -3180,6 +3180,25 @@ do
     check(holderId(vic, umaAlt.guid) == umaId and holderId(vic, umaMain.guid) == umaId
         and vic.ns.People.Get(secondId) == nil,
         "the friend sees one person again, and forgets the second identity once its character announced the first")
+    logout(uma)
+
+    -- The import gave the second computer one more revision, for the character linked only there: the first computer
+    -- makes two changes, the second one, later.
+    uma = login(umaFirst, umaMain)
+    slash(uma, "nick Uma Before")
+    run(30)
+    slash(uma, "nick Uma First")
+    run(30)
+    local firstRevision = uma.ns.Identity.Revision()
+    logout(uma)
+    run(30)
+    uma = login(umaSecond, umaAlt)
+    slash(uma, "nick Uma Second")
+    run(30)
+    check(uma.ns.Identity.Revision() > firstRevision
+        and vic.ns.People.Get(umaId).signedRecord.rev == uma.ns.Identity.Revision()
+        and vic.ns.People.Get(umaId).nickname == "Uma Second",
+        "a change on the second computer after one on the first has the higher revision: the friend takes it")
     logout(uma)
     logout(vic)
 end
