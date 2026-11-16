@@ -298,6 +298,9 @@ Needs one account on two computers (or a copy of the WTF folder without `WhosWho
 - Second computer, after linking a character there first (a second identity), then importing: that character is still linked, in the identity taken. B shows one person within seconds, without the second identity.
 - A character unlinked on the first computer and linked on the second: after the import, it is unlinked.
 - After the import, change the nickname on the first computer, log out, then change it on the second: B shows the second computer's nickname.
+- Then, `/ww debug on` on both computers. Log in on the first one, on a character both computers linked: B whispers a `REC` at once, and chat shows `My record from my other computer, from <B's character>: revision …`. B in the guild instead of a friend: the `REC` comes 2 to 20 seconds after the login; with two such members, often only one sends it.
+- B logs out after taking a change made on the first computer. On the second computer, change the nickname, then B logs in: B takes the second computer's record and whispers the first computer's back at once, with the same chat line on the second computer.
+- In a guild with Who's Who enabled, on the second computer, a character only it linked, after a change on the first computer: no member answers its login announcement; after the guild list, `Sent, WHISPER <member>: 2 GET <my ID>`, then the same chat line.
 
 ## Still to Test
 

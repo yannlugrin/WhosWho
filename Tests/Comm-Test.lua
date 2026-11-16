@@ -3137,70 +3137,232 @@ end
 
 -- Another computer --------------------------------------------------------------------------------------
 
--- Uma plays one account on two computers, each with its own saved data; Vic is a friend of both her characters.
 do
-    local umaFirst, vicAccount = account("Uma"), account("Vic")
-    local umaSecond = { name = "Uma", gameAccountID = umaFirst.gameAccountID }
-    local umaMain = character("Uma Main", "Player-3-00060001", MAGE)
-    local umaAlt = character("Uma Alt", "Player-3-00060002", PRIEST)
-    local vicMain = character("Vic Main", "Player-3-00060003", WARRIOR)
-    umaMain.friends, umaAlt.friends, vicMain.friends = { vicMain }, { vicMain }, { umaMain, umaAlt }
+    -- The lines the session's diagnostic mode prints, turned on.
+    local function diagnosticLines(session)
+        local lines = {}
+        session.env.print = function(...) lines[#lines + 1] = table.concat({ ... }, " ") end
+        slash(session, "debug on")
+        return lines
+    end
 
-    local vic = login(vicAccount, vicMain)
-    slash(vic, "link")
-    run(30)
-    local uma = login(umaFirst, umaMain)
-    slash(uma, "link")
-    run(30)
-    local umaId = uma.ns.Identity.Id()
-    check(holderId(vic, umaMain.guid) == umaId, "the first computer's identity reaches a friend")
+    -- How many RECs carrying that identity's record went to that character, from that one when given.
+    local function recordsSent(id, target, from)
+        local count = 0
+        for _, entry in ipairs(world.log) do
+            if entry.type == "REC" and entry.target == target and (not from or entry.from == from)
+                and entry.text:find("2 REC " .. id, 1, true) == 1 then
+                count = count + 1
+            end
+        end
+        return count
+    end
 
-    uma.ns.settings.tooltip.note.enable = false
-    local code = uma.ns.Codec.TransferCode(uma.ns.Identity.Transfer(), uma.ns.settings)
-    logout(uma)
+    -- Whether the session took that revision of its own record from its other computer, sent by that character.
+    local function tookOwnRecord(lines, sender, revision)
+        local taken = ("My record from my other computer, from %s: revision %d,"):format(sender, revision)
+        for _, line in ipairs(lines) do
+            if line:find(taken, 1, true) then return true end
+        end
+        return false
+    end
 
-    -- The second computer knows nothing of the first: a new identity, which takes the character it plays.
-    uma = login(umaSecond, umaAlt)
-    slash(uma, "link")
-    run(30)
-    local secondId = uma.ns.Identity.Id()
-    check(secondId ~= umaId and holderId(vic, umaAlt.guid) == secondId, "the second computer's identity is another person")
+    -- Uma plays one account on two computers, each with its own saved data; Vic is a friend of both her characters.
+    do
+        local umaFirst, vicAccount = account("Uma"), account("Vic")
+        local umaSecond = { name = "Uma", gameAccountID = umaFirst.gameAccountID }
+        local umaMain = character("Uma Main", "Player-3-00060001", MAGE)
+        local umaAlt = character("Uma Alt", "Player-3-00060002", PRIEST)
+        local vicMain = character("Vic Main", "Player-3-00060003", WARRIOR)
+        umaMain.friends, umaAlt.friends, vicMain.friends = { vicMain }, { vicMain }, { umaMain, umaAlt }
 
-    check(uma.ns.Codec.DecodeTransferCode("hello") == nil and uma.ns.Codec.DecodeTransferCode("WWC1:") == nil,
-        "a text that isn't a code is refused")
-    local transfer = uma.ns.Codec.DecodeTransferCode(" " .. code:sub(1, 7) .. "\n" .. code:sub(8) .. " ")
-    check(transfer ~= nil, "a code is read whatever spaces and line breaks the copy added")
-    check(uma.ns.Identity.Import(transfer.identity), "the second computer takes the identity")
-    uma.ns.Store.ImportSettings(transfer.settings)
-    uma = reload(uma)
-    run(30)
-    check(uma.ns.Identity.Id() == umaId and uma.ns.Identity.IsLinked(umaMain.guid) and uma.ns.Identity.IsLinked(umaAlt.guid),
-        "after the reload, one identity with both characters")
-    check(uma.ns.settings.tooltip.note.enable == false, "and the first computer's settings")
-    check(holderId(vic, umaAlt.guid) == umaId and holderId(vic, umaMain.guid) == umaId
-        and vic.ns.People.Get(secondId) == nil,
-        "the friend sees one person again, and forgets the second identity once its character announced the first")
-    logout(uma)
+        local vic = login(vicAccount, vicMain)
+        slash(vic, "link")
+        run(30)
+        local uma = login(umaFirst, umaMain)
+        slash(uma, "link")
+        run(30)
+        local umaId = uma.ns.Identity.Id()
+        check(holderId(vic, umaMain.guid) == umaId, "the first computer's identity reaches a friend")
 
-    -- The import gave the second computer one more revision, for the character linked only there: the first computer
-    -- makes two changes, the second one, later.
-    uma = login(umaFirst, umaMain)
-    slash(uma, "nick Uma Before")
-    run(30)
-    slash(uma, "nick Uma First")
-    run(30)
-    local firstRevision = uma.ns.Identity.Revision()
-    logout(uma)
-    run(30)
-    uma = login(umaSecond, umaAlt)
-    slash(uma, "nick Uma Second")
-    run(30)
-    check(uma.ns.Identity.Revision() > firstRevision
-        and vic.ns.People.Get(umaId).signedRecord.rev == uma.ns.Identity.Revision()
-        and vic.ns.People.Get(umaId).nickname == "Uma Second",
-        "a change on the second computer after one on the first has the higher revision: the friend takes it")
-    logout(uma)
-    logout(vic)
+        uma.ns.settings.tooltip.note.enable = false
+        local code = uma.ns.Codec.TransferCode(uma.ns.Identity.Transfer(), uma.ns.settings)
+        logout(uma)
+
+        -- The second computer knows nothing of the first: a new identity, which takes the character it plays.
+        uma = login(umaSecond, umaAlt)
+        slash(uma, "link")
+        run(30)
+        local secondId = uma.ns.Identity.Id()
+        check(secondId ~= umaId and holderId(vic, umaAlt.guid) == secondId, "the second computer's identity is another person")
+
+        check(uma.ns.Codec.DecodeTransferCode("hello") == nil and uma.ns.Codec.DecodeTransferCode("WWC1:") == nil,
+            "a text that isn't a code is refused")
+        local transfer = uma.ns.Codec.DecodeTransferCode(" " .. code:sub(1, 7) .. "\n" .. code:sub(8) .. " ")
+        check(transfer ~= nil, "a code is read whatever spaces and line breaks the copy added")
+        check(uma.ns.Identity.Import(transfer.identity), "the second computer takes the identity")
+        uma.ns.Store.ImportSettings(transfer.settings)
+        uma = reload(uma)
+        run(30)
+        check(uma.ns.Identity.Id() == umaId and uma.ns.Identity.IsLinked(umaMain.guid) and uma.ns.Identity.IsLinked(umaAlt.guid),
+            "after the reload, one identity with both characters")
+        check(uma.ns.settings.tooltip.note.enable == false, "and the first computer's settings")
+        check(holderId(vic, umaAlt.guid) == umaId and holderId(vic, umaMain.guid) == umaId
+            and vic.ns.People.Get(secondId) == nil,
+            "the friend sees one person again, and forgets the second identity once its character announced the first")
+        logout(uma)
+
+        -- The import gave the second computer one more revision, for the character linked only there: the first computer
+        -- makes two changes, the second one, later.
+        uma = login(umaFirst, umaMain)
+        slash(uma, "nick Uma Before")
+        run(30)
+        slash(uma, "nick Uma First")
+        run(30)
+        local firstRevision = uma.ns.Identity.Revision()
+        logout(uma)
+        run(30)
+        clearLog()
+        uma = login(umaSecond, umaAlt)
+        local lines = diagnosticLines(uma)
+        run(1)
+        check(recordsSent(umaId, "Uma Alt", "Vic Main") == 0,
+            "the second computer announces an older revision, from a character the first computer's record doesn't list: the friend doesn't answer")
+        slash(uma, "nick Uma Second")
+        run(30)
+        local secondRevision = uma.ns.Identity.Revision()
+        check(secondRevision > firstRevision and vic.ns.People.Get(umaId).signedRecord.rev == secondRevision
+            and vic.ns.People.Get(umaId).nickname == "Uma Second",
+            "a change on the second computer after one on the first has the higher revision: the friend takes it")
+        check(recordsSent(umaId, "Uma Alt", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", firstRevision),
+            "that record doesn't include the first computer's, which the friend held: it whispers that one back at once")
+        logout(uma)
+
+        -- The first computer announces an older revision, from a character the second's record lists: the friend, in a
+        -- new session, whispers that record at once, and only once to that character this session.
+        logout(vic)
+        vic = login(vicAccount, vicMain)
+        run(30)
+        clearLog()
+        uma = login(umaFirst, umaMain)
+        lines = diagnosticLines(uma)
+        run(1)
+        check(recordsSent(umaId, "Uma Main", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", secondRevision),
+            "an older revision announced: the friend whispers the record it holds at once")
+        slash(uma, "nick Uma Third")
+        run(30)
+        local thirdRevision = uma.ns.Identity.Revision()
+        check(vic.ns.People.Get(umaId).signedRecord.rev == thirdRevision and recordsSent(umaId, "Uma Main", "Vic Main") == 1,
+            "the friend takes its newer record, which doesn't include the second computer's, and sends nothing more to that character")
+        logout(uma)
+
+        -- The friend is offline while the second computer makes a later change.
+        logout(vic)
+        uma = login(umaSecond, umaAlt)
+        lines = diagnosticLines(uma)
+        slash(uma, "nick Uma Fourth")
+        run(30)
+        clearLog()
+        vic = login(vicAccount, vicMain)
+        run(30)
+        check(vic.ns.People.Get(umaId).nickname == "Uma Fourth" and recordsSent(umaId, "Uma Alt", "Vic Main") == 1
+            and tookOwnRecord(lines, "Vic Main", thirdRevision),
+            "back online, the friend takes the second computer's newer record, which doesn't include the first's: it whispers that one back")
+        logout(uma)
+        logout(vic)
+    end
+
+    -- Lyn plays one account on two computers, in a guild with lists: Dov, an officer, Fen and Jem, members, hold her
+    -- record.
+    do
+        local GUILD14 = 31000014
+        local lynFirst = account("Lyn")
+        local lynSecond = { name = "Lyn", gameAccountID = lynFirst.gameAccountID }
+        local lynMain = character("Lyn Main", "Player-3-00070001", MAGE, GUILD14)
+        local lynNew = character("Lyn New", "Player-3-00070003", ROGUE, GUILD14)
+        local dov = login(account("Dov"), character("Dov Main", "Player-3-00070004", WARRIOR, GUILD14))
+        local fen = login(account("Fen"), character("Fen Main", "Player-3-00070005", ROGUE, GUILD14))
+        local jem = login(account("Jem"), character("Jem Main", "Player-3-00070006", MAGE, GUILD14))
+        dov.character.rankIndex, fen.character.rankIndex, jem.character.rankIndex, lynMain.rankIndex = 1, 3, 3, 3
+        slash(dov, "link")
+        slash(fen, "link")
+        slash(jem, "link")
+        run(60)
+        dov.ns.Protocol.ChangeGuildSettings({ enable = true, enforceLinking = false })
+        run(10)
+
+        local lyn = login(lynFirst, lynMain)
+        slash(lyn, "link")
+        run(60)
+        logout(lyn)
+        lyn = login(lynFirst, character("Lyn Alt", "Player-3-00070002", PRIEST, GUILD14))
+        slash(lyn, "link")
+        run(60)
+        local lynId = lyn.ns.Identity.Id()
+        local code = lyn.ns.Codec.TransferCode(lyn.ns.Identity.Transfer(), lyn.ns.settings)
+        logout(lyn)
+
+        -- The second computer takes the identity, then links a character only it plays.
+        lynNew.rankIndex = 3
+        lyn = login(lynSecond, lynNew)
+        check(lyn.ns.Identity.Import(lyn.ns.Codec.DecodeTransferCode(code).identity), "the second computer takes the identity")
+        lyn = reload(lyn)
+        clearLog()
+        slash(lyn, "link")
+        run(60)
+        local secondRevision = lyn.ns.Identity.Revision()
+        check(dov.ns.People.Get(lynId).signedRecord.rev == secondRevision and recordsSent(lynId, "Lyn New") == 0,
+            "the members take its record, which includes the one they held: nothing goes back")
+        logout(lyn)
+
+        -- The first computer plays again: the members hold a later record, the second computer's, which lists its
+        -- character. Each waits its own random time: Dov the shortest, Fen and Jem the longest.
+        local function shortest(low) return low end
+        dov.env.fastrandom = shortest
+        fen.env.fastrandom = function(_, high) return high end
+        jem.env.fastrandom = fen.env.fastrandom
+        clearLog()
+        lyn = login(lynFirst, lynMain)
+        local lines = diagnosticLines(lyn)
+        run(1)
+        check(recordsSent(lynId, "Lyn Main") == 0,
+            "the first computer announces an older revision on the guild: the members holding a later one wait")
+        run(2)
+        check(recordsSent(lynId, "Lyn Main", "Dov Main") == 1 and recordsSent(lynId, "Lyn Main") == 1
+            and tookOwnRecord(lines, "Dov Main", secondRevision),
+            "the shortest wait ends first: that member whispers the second computer's record")
+
+        -- A change at once: its announcement drops the answers still waiting, and its record, which doesn't include the
+        -- second computer's, makes Fen and Jem send that one back, each after its wait.
+        fen.env.fastrandom = shortest
+        lyn.ns.settings.advanced.revisionWaitSeconds = 0
+        slash(lyn, "nick Lyn First")
+        run(9)
+        check(recordsSent(lynId, "Lyn Main", "Fen Main") == 1 and recordsSent(lynId, "Lyn Main", "Dov Main") == 1,
+            "a revision not older than the record held drops the answer: the new record brings it back after a short wait, not from the member who answered already")
+        slash(lyn, "nick Lyn Again")
+        run(40)
+        check(recordsSent(lynId, "Lyn Main", "Jem Main") == 0 and recordsSent(lynId, "Lyn Main") == 2,
+            "a revision later than the record a member waits to send back drops it")
+        local fourthRevision = lyn.ns.Identity.Revision()
+        check(dov.ns.People.Get(lynId).signedRecord.rev == fourthRevision, "the members take the first computer's record")
+        logout(lyn)
+
+        -- The second computer plays the character only it linked: the members' record doesn't list it, so none answers its
+        -- announcement. The guild's list holds that record: it asks a member holding the list for its own ID.
+        clearLog()
+        lyn = login(lynSecond, lynNew)
+        lyn.env.fastrandom = shortest
+        lines = diagnosticLines(lyn)
+        run(60)
+        check(sent({ from = "Lyn New", text = "2 GET " .. lynId, target = "Dov Main" }) == 1
+            and recordsSent(lynId, "Lyn New", "Dov Main") == 1 and tookOwnRecord(lines, "Dov Main", fourthRevision),
+            "a guild list holding a newer revision of mine: I ask a member holding it for my own ID, and it gives my record")
+        logout(lyn)
+        logout(dov)
+        logout(fen)
+        logout(jem)
+    end
 end
 
 -- Payload limits ----------------------------------------------------------------------------------------

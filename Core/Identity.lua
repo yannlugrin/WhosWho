@@ -892,6 +892,22 @@ function Identity.Revision()
     return data().rev
 end
 
+---Whether a revision of mine may hold changes of my other computer not taken here: later than the one this identity
+---includes, and not the current one.
+---@param rev integer
+---@return boolean
+function Identity.IsUnmerged(rev)
+    local identity = data()
+    return rev > (identity.basedOn or 0) and rev ~= identity.rev
+end
+
+---Whether a record of mine was made by another computer than this one; one made before the computer tags can't tell.
+---@param signedRecord WhosWho.SignedIdentityRecord
+---@return boolean
+function Identity.IsOtherComputer(signedRecord)
+    return signedRecord.computer ~= nil and signedRecord.computer ~= computerTag()
+end
+
 ---Adds a function called after each change of revision.
 ---@param listener fun()
 function Identity.OnRevisionChanged(listener)

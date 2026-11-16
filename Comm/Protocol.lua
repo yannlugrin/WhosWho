@@ -948,6 +948,10 @@ local function takeGuildList(update)
     requestFromHolders(held, listHolders(update.hash), RECORDS)
     requestFromHolders(GuildList.MissingGuildRecords(update.guild, update.guildEntries),
         trusted[1] and trusted or listHolders(update.hash), GUILD_RECORDS)
+    -- My record from my other computer, which any holder passes on.
+    if (update.entries[Identity.Id()] or 0) > Identity.Revision() then
+        requestFromHolders({ Identity.Id() }, listHolders(update.hash), RECORDS)
+    end
     local ruleset = Identity.Ruleset(UnitGUID("player"))
     if GuildList.LacksFromMine(update.guild, ruleset, update, Protocol.CanChangeGuildRecords()) then
         announceRenewedList()
@@ -1044,6 +1048,93 @@ local answerListRequests = newGathering(REQUEST_WAIT, sendGuildList)
 local answerRelayRequests = newGathering(REQUEST_WAIT, sendRelayedRecords)
 local answerGuildRecordRequests = newGathering(REQUEST_WAIT, sendGuildRecords)
 
+-- A player's other computer -----------------------------------------------------------------------
+-- The computers of one game account never play together. A record I hold from the one not playing goes by whisper to
+-- the character playing, when the record lists it: when it announces an older revision, and when its newer record
+-- doesn't include mine (sendBack). Once per character per session. On GUILD, PARTY or RAID every holder got the message:
+-- each waits a random time, and drops its answer once the owner shows it has the record.
+
+-- Whether the player sent its record from one of its own characters: the sender's name is one the record lists.
+local function sentByOwner(signedRecord, sender)
+    local name = Scopes.SenderName(sender)
+    for _, character in pairs(signedRecord.chars) do
+        if character.name == name then return true end
+    end
+    return false
+end
+
+local OWNER_ANSWER_WAIT = { seconds = 2, maxSeconds = 20 }
+
+---A record held for its owner's character, waiting to be whispered to it.
+---@class WhosWho.OwnerAnswer
+---@field signedRecord WhosWho.SignedIdentityRecord the record held, from the owner's other computer
+---@field droppedFrom integer an announcement of the owner at this revision or a later one drops it
+
+---@type table<string, WhosWho.OwnerAnswer> by the name of the owner's character
+local ownerAnswers = {}
+---@type table<string, true> names of the owners' characters a record of theirs was whispered to this session
+local answeredOwners = {}
+
+local function sendOwnerAnswer(name, answer)
+    answeredOwners[name] = true
+    sendQueued(Codec.RecordUpdate(answer.signedRecord), "WHISPER", name)
+end
+
+-- After a whisper at once, otherwise after a random wait of its own: a shorter one never waits for a longer one.
+local function answerOwner(name, signedRecord, droppedFrom, distribution)
+    if answeredOwners[name] or ownerAnswers[name] then return end
+    local answer = { signedRecord = signedRecord, droppedFrom = droppedFrom }
+    if distribution == "WHISPER" then return sendOwnerAnswer(name, answer) end
+
+    ownerAnswers[name] = answer
+    local wait = newGathering(OWNER_ANSWER_WAIT, function()
+        if ownerAnswers[name] ~= answer then return end
+        ownerAnswers[name] = nil
+        sendOwnerAnswer(name, answer)
+    end)
+    wait(fastrandom(OWNER_ANSWER_WAIT.seconds, OWNER_ANSWER_WAIT.maxSeconds))
+end
+
+-- The owner announced that revision: the answers it makes useless are dropped.
+local function dropAnsweredByAnnouncement(id, rev)
+    for name, answer in pairs(ownerAnswers) do
+        if answer.signedRecord.id == id and rev >= answer.droppedFrom then ownerAnswers[name] = nil end
+    end
+end
+
+-- A record of the owner's including the one an answer holds drops it.
+local function dropAnsweredByRecord(signedRecord)
+    for name, answer in pairs(ownerAnswers) do
+        if answer.signedRecord.id == signedRecord.id and (signedRecord.basedOn or 0) >= answer.signedRecord.rev then
+            ownerAnswers[name] = nil
+        end
+    end
+end
+
+-- The owner announced a revision older than the record I hold, from a character it lists: that record comes from the
+-- other computer.
+---@param announcement WhosWho.Announcement
+local function answerStaleAnnouncement(announcement, distribution, sender)
+    local person = People.Get(announcement.id)
+    local held = person and person.signedRecord
+    if not held or held.rev <= announcement.rev then return end
+    if not sentByOwner(held, sender) then return end
+
+    answerOwner(sender, held, held.rev, distribution)
+end
+
+-- The owner's newer record, from a character it lists, made by another computer than the record I held, and not
+-- including it: the record I held goes back. Its next revision drops the answer: normally the one taking it.
+local function sendBack(held, newer, distribution, sender)
+    if not held or held.rev >= newer.rev then return end
+    -- Made before the computer tags: which computer made it can't be told.
+    if held.computer == nil or newer.computer == nil then return end
+    if held.computer == newer.computer then return end
+    if held.rev <= (newer.basedOn or 0) then return end
+
+    answerOwner(sender, held, newer.rev + 1, distribution)
+end
+
 -- Receiving --------------------------------------------------------------------------------------
 
 -- Characters new to my linked accounts, not in the records I hold of them yet, that I asked for that record.
@@ -1081,7 +1172,7 @@ local function answerAccountCharacters(id)
 end
 
 ---@param announcement WhosWho.Announcement
-local function receiveAnnouncement(announcement, sender)
+local function receiveAnnouncement(announcement, distribution, sender)
     local id = announcement.id
     if id == Identity.Id() then return end
 
@@ -1117,11 +1208,18 @@ local function receiveAnnouncement(announcement, sender)
     end
 
     if not announcement.acceptsGet then
-        -- The owner left: a GET would get no answer, and my announcement would not reach them.
+        -- The owner left: a GET would get no answer, and my announcement or its record would not reach them.
         recordRequests[id] = nil
         announcementRecipients[sender] = nil
-    elseif sharing and People.IsWanted(id, announcement.rev) then
+        ownerAnswers[sender] = nil
+        return
+    end
+
+    dropAnsweredByAnnouncement(id, announcement.rev)
+    if sharing and People.IsWanted(id, announcement.rev) then
         requestRecord(id, sender)
+    else
+        answerStaleAnnouncement(announcement, distribution, sender)
     end
 end
 
@@ -1154,15 +1252,6 @@ local function sharedChannel(distribution, sender)
     return false
 end
 
--- Whether the player sent its record from one of its own characters: the sender's name is one the record lists.
-local function sentByOwner(signedRecord, sender)
-    local name = Scopes.SenderName(sender)
-    for _, character in pairs(signedRecord.chars) do
-        if character.name == name then return true end
-    end
-    return false
-end
-
 -- A record of my linked account, for LinkedAccounts: its signature decides, whoever sent it.
 local function receiveAccountRecord(signedRecord, sender)
     askedAccountCharacters[sender] = nil
@@ -1175,10 +1264,21 @@ local function receiveAccountRecord(signedRecord, sender)
     end)
 end
 
+-- A record of mine from my other computer, from whoever holds it: its signature decides.
+local function receiveOwnRecord(signedRecord, sender)
+    if not Identity.IsOtherComputer(signedRecord) then return end
+
+    RecordVerification.Queue(signedRecord, Record, function(verified)
+        recordRequests[verified.id] = nil
+        Diagnostic.Print(("My record from my other computer, from %s: revision %d, including %s"):format(sender,
+            verified.rev, verified.basedOn and tostring(verified.basedOn) or "none of mine"))
+    end)
+end
+
 ---@param recordUpdate WhosWho.RecordUpdate
 local function receiveRecordUpdate(recordUpdate, distribution, sender)
     local signedRecord = recordUpdate.signedRecord
-    if signedRecord.id == Identity.Id() then return end
+    if signedRecord.id == Identity.Id() then return receiveOwnRecord(signedRecord, sender) end
     if Identity.IsLinkedAccount(signedRecord.id) then return receiveAccountRecord(signedRecord, sender) end
     local fromMyGuild = distribution == "GUILD" or (distribution == "WHISPER" and Scopes.GuildReaches(sender))
     local wanted = People.IsNewer(signedRecord.id, signedRecord.rev) or People.ReplacesHeld(signedRecord)
@@ -1186,7 +1286,8 @@ local function receiveRecordUpdate(recordUpdate, distribution, sender)
     -- Relayed by a member of my guild: only with the player's consent; an identity I don't hold yet, only from a trusted
     -- member, and its characters are then listed by the guild.
     local fromGuild = false
-    if not sentByOwner(signedRecord, sender) then
+    local byOwner = sentByOwner(signedRecord, sender)
+    if not byOwner then
         local relayable = signedRecord.guild.consent or Record.HasGuildEntry(signedRecord)
         if not (guildListsActive() and relayable and Scopes.GuildReaches(sender)) then return end
         if not People.Get(signedRecord.id) then
@@ -1203,8 +1304,12 @@ local function receiveRecordUpdate(recordUpdate, distribution, sender)
     RecordVerification.Queue(signedRecord, Record, function(verified)
         -- My guild vouches for its members' characters, even after their NOID.
         local guildMembers = fromMyGuild and Scopes.GuildMembersIn(verified) or nil
+        local person = People.Get(verified.id)
+        local held = person and person.signedRecord
         if People.Accept(verified, fromGuild, guildMembers) ~= "stale" then
             recordRequests[verified.id] = nil
+            dropAnsweredByRecord(verified)
+            if byOwner then sendBack(held, verified, distribution, sender) end
             Scopes.KeepSentWhispers()
             Scopes.KeepGuildMembers(verified)
             tidyGuildRecords()
@@ -1333,7 +1438,7 @@ local function handle(text, distribution, sender)
     if message.type == "HELLO" then
         receiveHello(message, sender)
     elseif message.type == "ANNOUNCE" then
-        receiveAnnouncement(message, sender)
+        receiveAnnouncement(message, distribution, sender)
     elseif message.type == "GET" then
         receiveRecordRequest(message, sender)
     elseif message.type == "REC" then
@@ -1405,12 +1510,13 @@ inboxFrame:SetScript("OnUpdate", function()
 end)
 
 -- Whether a payload is worth unpacking, from its header: a REC of an identity revision I would take (the one I hold
--- too: a copy from my guild may replace it), settings or a guild record of my current guild not older than the ones I
--- hold, a list of it whose hash I haven't taken and isn't mine. The content must match the header (Codec.Decode).
+-- too: a copy from my guild may replace it), or of mine that may hold my other computer's changes, settings or a guild
+-- record of my current guild not older than the ones I hold, a list of it whose hash I haven't taken and isn't mine. The
+-- content must match the header (Codec.Decode).
 local PAYLOAD_WANTED = {
     ---@param header WhosWho.PayloadHeader
     REC = function(header)
-        if header.id == Identity.Id() then return false end
+        if header.id == Identity.Id() then return Identity.IsUnmerged(header.rev) end
         if Identity.IsLinkedAccount(header.id) then return LinkedAccounts.IsNewer(header.id, header.rev) end
         local held = People.Get(header.id)
         return People.IsNewer(header.id, header.rev)
