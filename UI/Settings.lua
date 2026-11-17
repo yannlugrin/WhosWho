@@ -592,7 +592,7 @@ local function createComputersPanel(panel)
     end)
 end
 
-local _, computersLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Other computers"])
+local computersCategory, computersLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Other computers"])
 
 local computersInitializer = Settings.CreateElementInitializer("WhosWhoSettingsComputersTemplate", {})
 computersInitializer.GetExtent = function() return COMPUTERS_HEIGHT end
@@ -602,6 +602,12 @@ computersInitializer.InitFrame = function(_, frame)
     showCode(frame, false)
 end
 computersLayout:AddInitializer(computersInitializer)
+Settings.CreateCheckbox(computersCategory, Settings.RegisterProxySetting(computersCategory,
+    "WhosWho_OtherComputerNotice", Settings.VarType.Boolean, L["Tell me when my other computer links or unlinks a character"],
+    ns.Store.DEFAULTS.profile.otherComputerNotice.enable,
+    function() return ns.settings.otherComputerNotice.enable end,
+    function(value) ns.settings.otherComputerNotice.enable = value end),
+    L["Says in chat which characters your other computer linked or unlinked, once its changes reach this computer."])
 
 -- Diagnostic -------------------------------------------------------------------------------------
 

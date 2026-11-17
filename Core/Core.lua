@@ -146,6 +146,15 @@ frame:SetScript("OnEvent", function(_, event, ...)
                 ns.Print(L["A newer version of Who's Who is available: %s (seen from %s)."]:format(newerVersion, name))
             end
         end)
+        ns.Identity.OnOtherComputerMerged(function(changes)
+            if not ns.settings.otherComputerNotice.enable then return end
+            for _, name in ipairs(changes.linked) do
+                ns.Print(L["%s was linked on your other computer."]:format(name))
+            end
+            for _, name in ipairs(changes.unlinked) do
+                ns.Print(L["%s was unlinked on your other computer."]:format(name))
+            end
+        end)
         if IsInGuild() then C_GuildInfo.GuildRoster() end
         if not ns.Identity.IsRegistered(UnitGUID("player")) then ns.IdentityDialogs.AskToLink() end
         ns.Launcher.Register()

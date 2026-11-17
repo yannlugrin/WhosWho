@@ -31,8 +31,8 @@ ns.Identity = Identity
 
 ---@class WhosWho.OwnCharacter: WhosWho.Character
 ---@field linked boolean? nil until the character is registered in the identity, linked or not
----@field level integer at the end of the last session
----@field lastSeen number seconds, from time(): end of the last session (or its start, after a crash)
+---@field level integer? at the end of the last session; nil until played on this computer (my other computer linked it)
+---@field lastSeen number? seconds, from time(): end of the last session (or its start, after a crash); nil the same way
 ---@field guild WhosWho.OwnCharacterGuild? the character's guild
 ---@field linkedAt integer? server time when it was last linked
 ---@field removedAt number? server time when it was unlinked after being linked; it declares no identity (NOID)
@@ -731,8 +731,8 @@ end
 
 local function isOwnCharacter(guid, character)
     return ns.Record.IsGuid(guid) and ns.Record.IsCharacter(character)
-        and isOptional(character.linked, "boolean") and type(character.level) == "number"
-        and type(character.lastSeen) == "number" and isOptional(character.removedAt, "number")
+        and isOptional(character.linked, "boolean") and isOptional(character.level, "number")
+        and isOptional(character.lastSeen, "number") and isOptional(character.removedAt, "number")
         and isOptional(character.loggedInAt, "number") and isOptional(character.guild, "table")
 end
 
@@ -794,7 +794,7 @@ function Identity.Import(transfer)
         local imported = transfer.chars[guid]
         local registration = imported and imported.linked ~= nil and imported or character
         if registration == character and character.linked then linkedHere = true end
-        local kept = (not imported or character.lastSeen > imported.lastSeen) and character or imported
+        local kept = (not imported or (character.lastSeen or 0) > (imported.lastSeen or 0)) and character or imported
         kept.linked, kept.linkedAt, kept.removedAt = registration.linked, registration.linkedAt, registration.removedAt
         transfer.chars[guid] = kept
     end
@@ -820,6 +820,110 @@ function Identity.Import(transfer)
         revisionChanged()
     end
     return true
+end
+
+---What a record of my other computer changed here (Identity.MergeOtherComputer).
+---@class WhosWho.OtherComputerChanges
+---@field linked string[] the names of the characters it linked here, sorted
+---@field unlinked string[] the names of the characters it unlinked here, sorted
+---@field values integer the nickname, the main and the guild entries' values it set here
+
+---@type fun(changes: WhosWho.OtherComputerChanges)[]
+local mergeListeners = {}
+
+---Adds a function called after each record of my other computer merged.
+---@param listener fun(changes: WhosWho.OtherComputerChanges)
+function Identity.OnOtherComputerMerged(listener)
+    mergeListeners[#mergeListeners + 1] = listener
+end
+
+-- A character linked there is linked here, unless it was unlinked here since; one unknown here is added. Whether it
+-- was linked here.
+local function mergeCharacter(identity, guid, theirs)
+    -- Added by a guild's rule, not linked.
+    if not theirs.linkedAt then return false end
+
+    local mine = identity.chars[guid]
+    if not mine then
+        mine = {
+            name = theirs.name, ruleset = theirs.ruleset, classID = theirs.classID, raceID = theirs.raceID,
+            maxLevelAt = theirs.maxLevelAt,
+        }
+        identity.chars[guid] = mine
+    end
+    if mine.linked then return false end
+    if theirs.linkedAt <= (mine.removedAt or 0) then return false end
+
+    mine.linked, mine.linkedAt, mine.removedAt = true, theirs.linkedAt, nil
+    return true
+end
+
+-- The main is always a linked character: the first one when it isn't.
+local function keepMainLinked(identity)
+    local main = identity.main and identity.chars[identity.main]
+    if main and main.linked then return end
+    setMain(identity, findFirstLinked(identity))
+end
+
+---Takes a verified record of mine my other computer made (Identity.IsOtherComputer): of each item, the one changed
+---last wins. A character linked there is linked here unless unlinked here since; one linked here that the record's
+---general part leaves out is unlinked when it was linked by the time of my revision that record includes (basedOn).
+---The nickname, the main and each guild entry's values go by their times. Then a new revision, later than the
+---record's, which this identity now includes.
+---@param record WhosWho.SignedIdentityRecord
+---@return WhosWho.OtherComputerChanges
+function Identity.MergeOtherComputer(record)
+    local identity = data()
+    local changes = { linked = {}, unlinked = {}, values = 0 }
+    -- The general part: a main, or the time the last one went (Forget me).
+    local general = record.main ~= nil or record.mainAt ~= nil
+
+    local listed = 0
+    for guid, theirs in pairs(record.chars) do
+        listed = listed + 1
+        if mergeCharacter(identity, guid, theirs) then changes.linked[#changes.linked + 1] = theirs.name end
+    end
+    -- A record holding the most characters it may leaves linked ones out.
+    if general and listed < ns.Record.MAX_CHARACTERS then
+        for guid, mine in pairs(identity.chars) do
+            if mine.linked and not record.chars[guid] and (mine.linkedAt or 0) <= (record.basedOn or 0) then
+                mine.linked, mine.removedAt = false, GetServerTime()
+                changes.unlinked[#changes.unlinked + 1] = mine.name
+            end
+        end
+    end
+    table.sort(changes.linked)
+    table.sort(changes.unlinked)
+
+    -- On another of my accounts, the record's nickname is my main identity's.
+    if general and not record.partOf and (record.nicknameAt or 0) > (identity.nicknameAt or 0) then
+        identity.nickname, identity.nicknameAt = record.nickname, record.nicknameAt
+        changes.values = changes.values + 1
+    end
+    if general and (record.mainAt or 0) > (identity.mainAt or 0) then
+        identity.main, identity.mainAt = record.main, record.mainAt
+        changes.values = changes.values + 1
+    end
+    keepMainLinked(identity)
+
+    local theirs = record.guild
+    local entry = theirs.id and identity.guilds and identity.guilds[theirs.id] or {}
+    if theirs.id and (theirs.mainAt or 0) > (entry.mainAt or 0) then
+        entry = ownGuildEntry(theirs.id)
+        -- Left out of the entry when it is the record's main.
+        entry.main, entry.mainAt = theirs.main or record.main, theirs.mainAt
+        changes.values = changes.values + 1
+    end
+    if theirs.id and (theirs.nicknameAt or 0) > (entry.nicknameAt or 0) then
+        entry = ownGuildEntry(theirs.id)
+        entry.nickname, entry.nicknameAt = theirs.nickname, theirs.nicknameAt
+        changes.values = changes.values + 1
+    end
+
+    identity.rev, identity.basedOn = math.max(identity.rev, record.rev), record.rev
+    nextRevision()
+    for _, listener in ipairs(mergeListeners) do listener(changes) end
+    return changes
 end
 
 -- Main and nickname ------------------------------------------------------------------------------

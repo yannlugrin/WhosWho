@@ -1264,14 +1264,22 @@ local function receiveAccountRecord(signedRecord, sender)
     end)
 end
 
--- A record of mine from my other computer, from whoever holds it: its signature decides.
+-- A record of mine from my other computer, from whoever holds it: its signature decides. Merged, its revision is
+-- published at once, without the wait gathering my changes: the holders still waiting to answer me drop their answers.
 local function receiveOwnRecord(signedRecord, sender)
     if not Identity.IsOtherComputer(signedRecord) then return end
 
     RecordVerification.Queue(signedRecord, Record, function(verified)
         recordRequests[verified.id] = nil
-        Diagnostic.Print(("My record from my other computer, from %s: revision %d, including %s"):format(sender,
-            verified.rev, verified.basedOn and tostring(verified.basedOn) or "none of mine"))
+        -- Another copy merged meanwhile.
+        if not Identity.IsUnmerged(verified.rev) then return end
+
+        local changes = Identity.MergeOtherComputer(verified)
+        local included = verified.basedOn and tostring(verified.basedOn) or "none of mine"
+        Diagnostic.Print(("My record from my other computer, from %s: revision %d, including %s; merged: %d linked, "
+            .. "%d unlinked, %d values"):format(sender, verified.rev, included, #changes.linked, #changes.unlinked,
+            changes.values))
+        if lockCount == 0 and not loggingOut then sendRecords() end
     end)
 end
 

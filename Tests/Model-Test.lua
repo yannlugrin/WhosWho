@@ -528,6 +528,87 @@ do
     check(I.Import(copy(transfer)) and I.Revision() == revision, "the revision stays the first computer's")
 end
 
+-- My other computer's record merged ----------------------------------------------------------------
+
+do
+    local I, R = ns.Identity, ns.Record
+    local G5, G6 = "Player-70-0000000E", "Player-70-0000000F"
+    local CLUB = 4242
+
+    -- Here: G1 my main, G2 and G3 linked, G4 unlinked; then G3 linked again, later.
+    fresh()
+    serverTime = 1800001000
+    I.EnsureKeys()
+    for guid, name in pairs({ [G1] = "Ann Main", [G2] = "Ann Alt", [G3] = "Ann Third", [G4] = "Ann Old" }) do
+        I.Refresh(guid, name, NORMAL, MAGE, nil, 10)
+    end
+    I.Link(G1)
+    I.Link(G2)
+    I.Link(G4)
+    serverTime = serverTime + 10
+    I.Unlink(G4)
+    serverTime = serverTime + 10
+    I.Link(G3)
+    local id = I.Id()
+
+    -- A record of mine my other computer made, at that revision, including mine up to basedOn.
+    local function otherRecord(rev, basedOn, chars, fields)
+        local record = { v = R.VERSION, id = id, rev = rev, basedOn = basedOn, chars = {}, guild = { consent = true },
+            computer = "ffff" }
+        for guid, linkedAt in pairs(chars) do
+            record.chars[guid] = { name = "Other " .. guid:sub(-1), ruleset = NORMAL, classID = MAGE,
+                linkedAt = linkedAt ~= false and linkedAt or nil }
+        end
+        for key, value in pairs(fields or {}) do record[key] = value end
+        return record
+    end
+
+    -- Only a guild's entry: the characters it leaves out stay, whatever the times.
+    serverTime = serverTime + 10
+    local guildOnly = otherRecord(serverTime, serverTime, { [G1] = 1800000900 },
+        { guild = { consent = true, id = CLUB, main = G1 } })
+    local changes = I.MergeOtherComputer(guildOnly)
+    check(I.IsLinked(G2) and I.IsLinked(G3) and #changes.unlinked == 0,
+        "a record without the general part unlinks nothing it leaves out")
+    check(I.Revision() > guildOnly.rev and I.UnsignedRecord(true).basedOn == guildOnly.rev
+        and not I.IsUnmerged(guildOnly.rev), "a new revision, later than the record's, which it now includes")
+
+    -- The general part: G2 left out, linked before the revision it includes, is unlinked; G3, linked later, stays. G4,
+    -- linked there before it was unlinked here, stays unlinked; G5 is new. G6, added by a guild's rule, is not linked.
+    -- Between G2's link and G3's.
+    local basedOn = 1800001015
+    serverTime = serverTime + 10
+    changes = I.MergeOtherComputer(otherRecord(serverTime, basedOn,
+        { [G1] = 1800000900, [G4] = 1800000950, [G5] = serverTime - 5, [G6] = false },
+        { main = G5, mainAt = serverTime - 5, nickname = "Annie", nicknameAt = serverTime - 5 }))
+    check(not I.IsLinked(G2) and I.IsRemoved(G2) and I.IsLinked(G3),
+        "a character left out is unlinked when linked by the revision the record includes, kept when linked later")
+    check(not I.IsLinked(G4) and I.IsLinked(G5) and I.Characters()[G5].level == nil and not I.IsRegistered(G6),
+        "an unlink here later than the link there stays; a new character is linked, unknown till played; a forced one isn't")
+    check(table.concat(changes.linked, ",") == "Other E" and table.concat(changes.unlinked, ",") == "Ann Alt"
+        and changes.values == 2, "the changes name the characters linked and unlinked, and count the values taken")
+    check(I.Main() == G5 and I.Nickname() == "Annie", "the main and the nickname set later there")
+
+    -- An older main and nickname there, a full record, another account's nickname: nothing of them.
+    I.SetNickname("Mine")
+    local full = {}
+    for i = 1, R.MAX_CHARACTERS do full[("Player-70-%08X"):format(0x100 + i)] = 1800000900 end
+    full[G1] = 1800000900
+    serverTime = serverTime + 10
+    I.MergeOtherComputer(otherRecord(serverTime, I.Revision(), full,
+        { main = G1, mainAt = 1800000900, nickname = "Main Ann", nicknameAt = serverTime - 1, partOf = ("%064x"):format(7) }))
+    check(I.Main() == G5 and I.Nickname() == "Mine" and I.IsLinked(G3) and I.IsLinked(G5),
+        "an older main stays; a record that is another account's keeps my nickname; a full record unlinks nothing")
+
+    -- A guild entry: its main left out when it is the record's main; the times decide.
+    serverTime = serverTime + 10
+    I.MergeOtherComputer(otherRecord(serverTime, I.Revision(), { [G5] = 1800000900 },
+        { main = G5, mainAt = 1800000900, guild = { consent = true, id = CLUB, nickname = "Guild Ann",
+            nicknameAt = serverTime - 1, mainAt = serverTime - 1 } }))
+    check(ns.data.identity.guilds[CLUB].main == G5 and I.GuildNickname(CLUB) == "Guild Ann",
+        "a guild entry's main and nickname set later there; its main is the record's when the entry leaves it out")
+end
+
 -- The record of a guild's members ------------------------------------------------------------------
 
 fresh()

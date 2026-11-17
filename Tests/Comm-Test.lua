@@ -3158,13 +3158,17 @@ do
         return count
     end
 
-    -- Whether the session took that revision of its own record from its other computer, sent by that character.
-    local function tookOwnRecord(lines, sender, revision)
-        local taken = ("My record from my other computer, from %s: revision %d,"):format(sender, revision)
+    -- Whether one of the lines holds that text.
+    local function hasLine(lines, text)
         for _, line in ipairs(lines) do
-            if line:find(taken, 1, true) then return true end
+            if line:find(text, 1, true) then return true end
         end
         return false
+    end
+
+    -- Whether the session took that revision of its own record from its other computer, sent by that character.
+    local function tookOwnRecord(lines, sender, revision)
+        return hasLine(lines, ("My record from my other computer, from %s: revision %d,"):format(sender, revision))
     end
 
     -- Uma plays one account on two computers, each with its own saved data; Vic is a friend of both her characters.
@@ -3212,62 +3216,76 @@ do
             "the friend sees one person again, and forgets the second identity once its character announced the first")
         logout(uma)
 
-        -- The import gave the second computer one more revision, for the character linked only there: the first computer
-        -- makes two changes, the second one, later.
+        -- The import gave the second computer one more revision, for the character linked only there. The first
+        -- computer plays again: the friend holds that record, which lists both characters, and whispers it at once. The
+        -- first computer merges it: the character linked only there is linked here too, said in chat, and the merged
+        -- revision goes out at once.
+        local importRevision = vic.ns.People.Get(umaId).signedRecord.rev
+        clearLog()
         uma = login(umaFirst, umaMain)
-        slash(uma, "nick Uma Before")
+        local lines = diagnosticLines(uma)
+        run(1)
+        check(recordsSent(umaId, "Uma Main", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", importRevision)
+            and uma.ns.Identity.IsLinked(umaAlt.guid) and hasLine(lines, "Uma Alt was linked on your other computer."),
+            "an older revision announced: the friend whispers the record it holds at once, and the first computer merges it")
+        check(uma.ns.Identity.Revision() > importRevision and sent({ from = "Uma Main", type = "ANNOUNCE", target = "Vic Main" }) == 2,
+            "the merged revision, later than the record's, is announced at once")
         run(30)
+        check(vic.ns.People.Get(umaId).signedRecord.rev == uma.ns.Identity.Revision()
+            and vic.ns.People.Get(umaId).signedRecord.chars[umaAlt.guid] ~= nil, "the friend takes the merged record")
+
+        -- A change on the first computer, then the second one plays: its revision is older, and the record the friend
+        -- holds lists its character now.
         slash(uma, "nick Uma First")
         run(30)
         local firstRevision = uma.ns.Identity.Revision()
         logout(uma)
-        run(30)
         clearLog()
         uma = login(umaSecond, umaAlt)
-        local lines = diagnosticLines(uma)
-        run(1)
-        check(recordsSent(umaId, "Uma Alt", "Vic Main") == 0,
-            "the second computer announces an older revision, from a character the first computer's record doesn't list: the friend doesn't answer")
+        lines = diagnosticLines(uma)
+        run(30)
+        check(recordsSent(umaId, "Uma Alt", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", firstRevision)
+            and uma.ns.Identity.Nickname() == "Uma First" and not hasLine(lines, "on your other computer."),
+            "the second computer takes the first's later nickname, and links or unlinks nothing")
         slash(uma, "nick Uma Second")
         run(30)
-        local secondRevision = uma.ns.Identity.Revision()
-        check(secondRevision > firstRevision and vic.ns.People.Get(umaId).signedRecord.rev == secondRevision
-            and vic.ns.People.Get(umaId).nickname == "Uma Second",
-            "a change on the second computer after one on the first has the higher revision: the friend takes it")
-        check(recordsSent(umaId, "Uma Alt", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", firstRevision),
-            "that record doesn't include the first computer's, which the friend held: it whispers that one back at once")
+        check(uma.ns.Identity.Revision() > firstRevision and vic.ns.People.Get(umaId).nickname == "Uma Second"
+            and recordsSent(umaId, "Uma Alt", "Vic Main") == 1,
+            "a later change on the second computer: the friend takes it, and sends nothing back, that record including the first's")
         logout(uma)
 
-        -- The first computer announces an older revision, from a character the second's record lists: the friend, in a
-        -- new session, whispers that record at once, and only once to that character this session.
+        -- The first computer takes that change and unlinks Uma Alt; the friend takes it, then is offline while the
+        -- second computer, playing Uma Main, sets a nickname.
         logout(vic)
         vic = login(vicAccount, vicMain)
         run(30)
-        clearLog()
         uma = login(umaFirst, umaMain)
-        lines = diagnosticLines(uma)
-        run(1)
-        check(recordsSent(umaId, "Uma Main", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", secondRevision),
-            "an older revision announced: the friend whispers the record it holds at once")
-        slash(uma, "nick Uma Third")
         run(30)
-        local thirdRevision = uma.ns.Identity.Revision()
-        check(vic.ns.People.Get(umaId).signedRecord.rev == thirdRevision and recordsSent(umaId, "Uma Main", "Vic Main") == 1,
-            "the friend takes its newer record, which doesn't include the second computer's, and sends nothing more to that character")
+        uma.ns.Identity.Unlink(umaAlt.guid)
+        run(30)
+        local unlinkRevision = uma.ns.Identity.Revision()
+        check(uma.ns.Identity.Nickname() == "Uma Second" and vic.ns.People.Get(umaId).signedRecord.rev == unlinkRevision
+            and vic.ns.People.Get(umaId).signedRecord.chars[umaAlt.guid] == nil,
+            "the first computer took the second's nickname; the friend takes its unlink")
         logout(uma)
-
-        -- The friend is offline while the second computer makes a later change.
         logout(vic)
-        uma = login(umaSecond, umaAlt)
+        uma = login(umaSecond, umaMain)
         lines = diagnosticLines(uma)
         slash(uma, "nick Uma Fourth")
         run(30)
+
+        -- Back online, the friend takes the second computer's record, which doesn't include the first's, and whispers
+        -- that one back: the merge keeps both changes.
         clearLog()
         vic = login(vicAccount, vicMain)
-        run(30)
-        check(vic.ns.People.Get(umaId).nickname == "Uma Fourth" and recordsSent(umaId, "Uma Alt", "Vic Main") == 1
-            and tookOwnRecord(lines, "Vic Main", thirdRevision),
-            "back online, the friend takes the second computer's newer record, which doesn't include the first's: it whispers that one back")
+        run(60)
+        check(recordsSent(umaId, "Uma Main", "Vic Main") == 1 and tookOwnRecord(lines, "Vic Main", unlinkRevision),
+            "a newer record that doesn't include the one held: the friend whispers that one back at once")
+        check(not uma.ns.Identity.IsLinked(umaAlt.guid) and uma.ns.Identity.Nickname() == "Uma Fourth"
+            and hasLine(lines, "Uma Alt was unlinked on your other computer."),
+            "the merge keeps the first computer's unlink and the second's later nickname")
+        check(vic.ns.People.Get(umaId).nickname == "Uma Fourth" and vic.ns.People.Get(umaId).signedRecord.chars[umaAlt.guid] == nil,
+            "and the friend takes the merged record")
         logout(uma)
         logout(vic)
     end
@@ -3316,11 +3334,11 @@ do
         logout(lyn)
 
         -- The first computer plays again: the members hold a later record, the second computer's, which lists its
-        -- character. Each waits its own random time: Dov the shortest, Fen and Jem the longest.
+        -- character. Each waits its own random time: Dov the shortest, Fen 10 seconds, Jem the longest.
         local function shortest(low) return low end
         dov.env.fastrandom = shortest
-        fen.env.fastrandom = function(_, high) return high end
-        jem.env.fastrandom = fen.env.fastrandom
+        fen.env.fastrandom = function() return 10 end
+        jem.env.fastrandom = function(_, high) return high end
         clearLog()
         lyn = login(lynFirst, lynMain)
         local lines = diagnosticLines(lyn)
@@ -3328,39 +3346,65 @@ do
         check(recordsSent(lynId, "Lyn Main") == 0,
             "the first computer announces an older revision on the guild: the members holding a later one wait")
         run(2)
-        check(recordsSent(lynId, "Lyn Main", "Dov Main") == 1 and recordsSent(lynId, "Lyn Main") == 1
-            and tookOwnRecord(lines, "Dov Main", secondRevision),
-            "the shortest wait ends first: that member whispers the second computer's record")
-
-        -- A change at once: its announcement drops the answers still waiting, and its record, which doesn't include the
-        -- second computer's, makes Fen and Jem send that one back, each after its wait.
-        fen.env.fastrandom = shortest
-        lyn.ns.settings.advanced.revisionWaitSeconds = 0
+        check(recordsSent(lynId, "Lyn Main", "Dov Main") == 1 and tookOwnRecord(lines, "Dov Main", secondRevision)
+            and lyn.ns.Identity.IsLinked(lynNew.guid) and hasLine(lines, "Lyn New was linked on your other computer."),
+            "the shortest wait ends first: that member whispers the second computer's record, which the first merges")
+        run(30)
+        check(recordsSent(lynId, "Lyn Main") == 1 and dov.ns.People.Get(lynId).signedRecord.rev == lyn.ns.Identity.Revision(),
+            "the merged revision, announced at once, drops the other members' answers, and they take its record")
         slash(lyn, "nick Lyn First")
-        run(9)
-        check(recordsSent(lynId, "Lyn Main", "Fen Main") == 1 and recordsSent(lynId, "Lyn Main", "Dov Main") == 1,
-            "a revision not older than the record held drops the answer: the new record brings it back after a short wait, not from the member who answered already")
-        slash(lyn, "nick Lyn Again")
-        run(40)
-        check(recordsSent(lynId, "Lyn Main", "Jem Main") == 0 and recordsSent(lynId, "Lyn Main") == 2,
-            "a revision later than the record a member waits to send back drops it")
-        local fourthRevision = lyn.ns.Identity.Revision()
-        check(dov.ns.People.Get(lynId).signedRecord.rev == fourthRevision, "the members take the first computer's record")
+        run(30)
         logout(lyn)
 
-        -- The second computer plays the character only it linked: the members' record doesn't list it, so none answers its
-        -- announcement. The guild's list holds that record: it asks a member holding the list for its own ID.
+        -- The second computer plays, and sets its guild nickname at once: that announcement drops the answers to its
+        -- older one, and its record, which doesn't include the first computer's last one, makes the members send that
+        -- one back, each after its wait. Dov's ends first, and the merge, announced at once, drops the others.
         clearLog()
         lyn = login(lynSecond, lynNew)
+        lyn.ns.settings.advanced.revisionWaitSeconds = 0
+        lyn.ns.Identity.SetGuildNickname(GUILD14, "Lynnie")
+        run(60)
+        check(recordsSent(lynId, "Lyn New") == 1 and recordsSent(lynId, "Lyn New", "Dov Main") == 1,
+            "only the member whose wait ends first sends the first computer's record back")
+        check(lyn.ns.Identity.Nickname() == "Lyn First" and lyn.ns.Identity.GuildNickname(GUILD14) == "Lynnie"
+            and dov.ns.People.Get(lynId).signedRecord.nickname == "Lyn First"
+            and dov.ns.People.Get(lynId).signedRecord.guild.nickname == "Lynnie",
+            "the merge keeps the first computer's nickname and the second's guild nickname, and the members take it")
+        logout(lyn)
+
+        -- The second computer links a character only it plays, and logs out before announcing it: the members hold no
+        -- record listing it. The first computer, answered, takes the second's record, then unlinks Lyn Alt.
+        lyn = login(lynSecond, character("Lyn Fresh", "Player-3-00070007", WARRIOR, GUILD14))
+        slash(lyn, "link")
+        logout(lyn)
+        lyn = login(lynFirst, lynMain)
+        run(30)
+        lyn.ns.Identity.Unlink("Player-3-00070002")
+        run(30)
+        local unlinkRevision = lyn.ns.Identity.Revision()
+        check(lyn.ns.Identity.GuildNickname(GUILD14) == "Lynnie" and dov.ns.People.Get(lynId).signedRecord.rev == unlinkRevision,
+            "the first computer took the second's guild nickname; the members take its unlink")
+        logout(lyn)
+
+        -- The second computer plays that character: the members' record doesn't list it, so none answers its
+        -- announcement. The guild's list holds a newer revision of mine: it asks a member holding the list for its own
+        -- ID, and merges the record, its notice turned off. The character linked after the record it includes stays.
+        clearLog()
+        lyn = login(lynSecond, world.characters["Lyn Fresh"])
         lyn.env.fastrandom = shortest
+        lyn.ns.settings.otherComputerNotice.enable = false
         lines = diagnosticLines(lyn)
         run(60)
-        check(sent({ from = "Lyn New", text = "2 GET " .. lynId, target = "Dov Main" }) == 1
-            and recordsSent(lynId, "Lyn New", "Dov Main") == 1 and tookOwnRecord(lines, "Dov Main", fourthRevision),
+        check(sent({ from = "Lyn Fresh", text = "2 GET " .. lynId, target = "Dov Main" }) == 1
+            and recordsSent(lynId, "Lyn Fresh", "Dov Main") == 1 and tookOwnRecord(lines, "Dov Main", unlinkRevision),
             "a guild list holding a newer revision of mine: I ask a member holding it for my own ID, and it gives my record")
+        check(not lyn.ns.Identity.IsLinked("Player-3-00070002") and lyn.ns.Identity.IsLinked(lyn.character.guid)
+            and not hasLine(lines, "on your other computer."),
+            "the merge unlinks Lyn Alt, keeps the character linked only here, and says nothing with the notice turned off")
         logout(lyn)
         logout(dov)
         logout(fen)
+        logout(jem)
         logout(jem)
     end
 end
