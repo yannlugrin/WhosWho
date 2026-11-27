@@ -10,6 +10,10 @@ All notable changes to Who's Who. The format follows [Keep a Changelog](https://
 - **Other computers**: if you play the same account on more than one computer, import the code shown in **Settings › Who's Who › Other computers** on the other computer, there or from the dialog at your first login. It takes your identity and your settings, so players keep seeing one person; the people you know, with your nicknames and notes, stay on each computer. Afterwards, what you change on one computer reaches the other through the players you meet, the change made last winning, and a line in chat tells you which characters your other computer linked or unlinked.
 - **Guild export**: the guild master and officers (Edit Officer Note) can export the guild with the **Export** button of the guild window's Who's Who tab: one CSV line per member, with its identity ID, nickname, class, level, rank, when it was last seen and reached the highest level, whether it is the identity's main, and whether an officer linked it. Copy it from the dialog and paste it into a spreadsheet.
 
+### Fixed
+
+- **Guild tab**: players whose main is outside your guild are listed again, under one of their characters in it.
+
 ## [1.0.1] - 2026-11-07
 
 ### Fixed

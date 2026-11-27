@@ -265,9 +265,10 @@ end
 ---@field alt integer
 ---@field unknown integer
 
----A row for each person whose main is in my guild, mine included, and one for each character no identity holds, mine
----my guild doesn't get included, with the search applied. A player's joined accounts are one person (People.Shown):
----the row stands on the main identity's main, otherwise on the main of a joined account in my guild.
+---A row for each person with a character in my guild, mine when my main is in it, and one for each character no
+---identity holds, mine my guild doesn't get included, with the search applied. A player's joined accounts are one
+---person (People.Shown): the row stands on the main identity's main, otherwise on the main of a joined account in my
+---guild, otherwise on the first of the person's characters in it by name.
 ---@param text string the search, lowercased
 ---@param members WhosWho.GuildMember[] the roster, from GuildRoster.Members
 ---@return WhosWho.GuildRosterEntry[] entries
@@ -285,7 +286,7 @@ function GuildRoster.Entries(text, members)
         if not ownMainGuid and rosterGuids[mainGuid] then ownMainGuid = mainGuid end
     end
     -- The main each person's row stands on, and the account holding it: the main identity's, otherwise the joined
-    -- account's with the lowest ID.
+    -- account's with the lowest ID; without a main in my guild, the first of the person's characters in it by name.
     local rowMainById, rowAccountById = {}, {}
     for _, member in ipairs(members) do
         local account = People.Find(member.guid)
@@ -297,6 +298,15 @@ function GuildRoster.Entries(text, members)
             end
         end
     end
+    local firstById = {}
+    for _, member in ipairs(members) do
+        local account = People.Find(member.guid)
+        local id = account and (People.JoinedMainId(account.id) or account.id)
+        if id and not rowMainById[id] and (not firstById[id] or member.name < firstById[id].name) then
+            firstById[id] = member
+        end
+    end
+    for id, member in pairs(firstById) do rowMainById[id] = member.guid end
 
     local entries, counts = {}, { main = 0, alt = 0, unknown = 0 }
     -- The member each identity's row shows: the one online, else its main, else the first met.
