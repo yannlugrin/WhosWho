@@ -725,6 +725,66 @@ function PeopleDialogs.EditGuildNickname(clubId, id)
     StaticPopup_Show("WHOSWHO_GUILD_NICKNAME", coloredNickname(id), nil, { clubId = clubId, id = id })
 end
 
+-- Guild export -----------------------------------------------------------------------------------
+
+local EXPORT_WIDTH, EXPORT_HEIGHT = 640, 420
+
+local exportDialog = CreateFrame("Frame", nil, UIParent, "DefaultPanelFlatTemplate")
+exportDialog:SetSize(EXPORT_WIDTH, EXPORT_HEIGHT)
+exportDialog:SetPoint("CENTER")
+exportDialog:SetFrameStrata("DIALOG")
+exportDialog:SetTitle(L["Export the guild"])
+exportDialog:SetMovable(true)
+exportDialog:SetClampedToScreen(true)
+exportDialog:Hide()
+exportDialog.TitleContainer:EnableMouse(true)
+exportDialog.TitleContainer:RegisterForDrag("LeftButton")
+exportDialog.TitleContainer:SetScript("OnDragStart", function() exportDialog:StartMoving() end)
+exportDialog.TitleContainer:SetScript("OnDragStop", function() exportDialog:StopMovingOrSizing() end)
+exportDialog.CloseButton = CreateFrame("Button", nil, exportDialog, "UIPanelCloseButtonDefaultAnchors")
+PeopleDialogs.GuildExport = exportDialog
+
+exportDialog.About = exportDialog:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+exportDialog.About:SetPoint("TOPLEFT", SIDE_PADDING, -TOP_PADDING)
+exportDialog.About:SetPoint("TOPRIGHT", -SIDE_PADDING, -TOP_PADDING)
+exportDialog.About:SetJustifyH("LEFT")
+
+exportDialog.Hint = exportDialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+exportDialog.Hint:SetPoint("BOTTOMLEFT", SIDE_PADDING, SIDE_PADDING)
+exportDialog.Hint:SetText(L["Ctrl+C to copy it, then paste it into a spreadsheet."])
+
+local exportInset = CreateFrame("Frame", nil, exportDialog, "InsetFrameTemplate")
+exportInset:SetPoint("TOPLEFT", exportDialog.About, "BOTTOMLEFT", -4, -8)
+exportInset:SetPoint("BOTTOMRIGHT", -SIDE_PADDING + 4, SIDE_PADDING + 18)
+
+exportDialog.Text = CreateFrame("Frame", nil, exportInset, "ScrollingEditBoxTemplate")
+exportDialog.Text:SetPoint("TOPLEFT", 8, -6)
+exportDialog.Text:SetPoint("BOTTOMRIGHT", -8 - SCROLL_BAR_WIDTH, 6)
+exportDialog.Text:GetEditBox():SetFontObject("GameFontHighlightSmall")
+
+local exportBar = CreateFrame("EventFrame", nil, exportInset, "MinimalScrollBar")
+exportBar:SetPoint("TOPLEFT", exportDialog.Text, "TOPRIGHT", 6, 0)
+exportBar:SetPoint("BOTTOMLEFT", exportDialog.Text, "BOTTOMRIGHT", 6, 0)
+ScrollUtil.RegisterScrollBoxWithScrollBar(exportDialog.Text:GetScrollBox(), exportBar)
+
+-- Read-only: what is typed is put back, and selecting it stays possible for Ctrl+C.
+exportDialog.Text:GetEditBox():HookScript("OnTextChanged", function(editBox, userInput)
+    if not userInput then return end
+    editBox:SetText(exportDialog.csv)
+    editBox:HighlightText()
+end)
+
+---Opens the dialog on my guild's roster as CSV (GuildRoster.Csv), selected for Ctrl+C.
+function exportDialog:Open()
+    local members = ns.GuildRoster.Members()
+    self.csv = ns.GuildRoster.Csv(members)
+    self.About:SetText(L["<%s>: %d |4member:members;, one per line."]:format(GetGuildInfo("player"), #members))
+    self.Text:SetText(self.csv)
+    self:Show()
+    self.Text:SetFocus()
+    self.Text:GetEditBox():HighlightText()
+end
+
 -- Guild invites -----------------------------------------------------------------------------------
 
 -- Whether the invite dialog is open: one request at a time.
@@ -803,4 +863,8 @@ ns.Skin.Apply(function(S)
     S.ScrollBar(noteBar)
     S.Button(noteEditor.SaveButton)
     S.Button(noteEditor.CancelButton)
+    S.Shell(exportDialog)
+    S.CloseButton(exportDialog.CloseButton)
+    S.Inset(exportInset)
+    S.ScrollBar(exportBar)
 end)

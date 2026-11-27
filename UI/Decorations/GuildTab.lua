@@ -242,10 +242,17 @@ local function addTab(frame)
     settingsButton:SetSize(math.max(130, settingsButton:GetTextWidth() + 30), 20)
     settingsButton:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -5, 5)
 
+    -- Next to it, for the trusted ranks: my guild's roster as CSV.
+    local exportButton = CreateFrame("Button", nil, listView, "UIPanelButtonTemplate")
+    exportButton:SetText(L["Export"])
+    exportButton:SetSize(exportButton:GetTextWidth() + 30, 20)
+    exportButton:SetPoint("RIGHT", settingsButton, "LEFT", -6, 0)
+    exportButton:Hide()
+
     -- Next to it, for the trusted ranks while the guild has requests: the view of all of them.
     local requestsButton = CreateFrame("Button", nil, listView, "UIPanelButtonTemplate")
     requestsButton:SetHeight(20)
-    requestsButton:SetPoint("RIGHT", settingsButton, "LEFT", -6, 0)
+    requestsButton:SetPoint("RIGHT", exportButton, "LEFT", -6, 0)
     requestsButton:Hide()
 
     -- Requests view ------------------------------------------------------------------------------
@@ -625,6 +632,7 @@ local function addTab(frame)
         sharingButton:SetShown(button ~= nil)
         sharingAction = action
         settingsButton:SetShown(hasSettingsRank())
+        exportButton:SetShown(ns.Protocol.CanChangeGuildRecords())
 
         local requests = GuildRoster.AllRequests()
         requestsButton:SetShown(requests ~= nil and requests[1] ~= nil)
@@ -752,6 +760,7 @@ local function addTab(frame)
     settingsButton:SetScript("OnClick", showSettings)
     closeButton:SetScript("OnClick", showList)
     requestsButton:SetScript("OnClick", showRequests)
+    exportButton:SetScript("OnClick", function() ns.PeopleDialogs.GuildExport:Open() end)
     requestsView.CloseButton:SetScript("OnClick", showList)
 
     local function refreshShown()
@@ -860,6 +869,7 @@ local function addTab(frame)
         S.ScrollBar(memberPanel.ScrollBar)
         S.Button(sharingButton)
         S.Button(settingsButton)
+        S.Button(exportButton)
         S.Button(requestsButton)
         S.Button(closeButton)
         S.FadeRegions(memberPanel.Border)

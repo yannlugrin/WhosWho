@@ -62,11 +62,11 @@ WhosWho/
 │   │   ├── PersonBrowser.lua      Shared by the People and Guild tabs: person list, detail panel, glyph key
 │   │   ├── MyIdentity.lua         My identity tab
 │   │   ├── People.lua             People tab
-│   │   ├── GuildRoster.lua        Shared by the Guild tab and the guild window's tab: my guild's rows, detail, sharing line
+│   │   ├── GuildRoster.lua        Shared by the Guild tab and the guild window's tab: my guild's rows, detail, sharing line, CSV export
 │   │   └── Guild.lua              Guild tab: my guild's status, and its roster's identities and unknown characters
 │   ├── Dialogs/
 │   │   ├── Identity.lua           Dialogs on my identity: first-login prompts, a guild's rule, change main, unlink, forget me, link another account, import from another computer
-│   │   └── People.lua             Link character: to a person I know, or a new person
+│   │   └── People.lua             Link character: to a person I know, or a new person; guild export
 │   └── Decorations/               Additions to the game's own frames
 │       ├── Chat.lua               Sender names in chat lines
 │       ├── Tooltip.lua            Nickname and "Also:" line in player tooltips
@@ -536,6 +536,7 @@ Built: the consent, the guild settings, enforced linking with its opt-in, the gu
     - When players' own records hold every character of a guild identity (`GuildRecord.ClaimedByPlayers`), nothing is left to decide: the guild master's or an officer's client removes the guild identity for everyone, on its own, after a record of the guild or a player's record changed (`tidyGuildRecords` in `Protocol`, with the characters two records link). Its other fields would go to the guild's record about the player once the guild record holds any (a role, a note): none yet.
     - When they hold only some of them, the Guild tab shows it to the guild master and officers, on that guild identity, and they choose: move its other characters to the player (`GuildRecord.MoveTo`: the guild's record about the player links them, and the guild identity is removed; only when one player holds them), or keep them apart (`GuildRecord.Unlink` of the characters the players hold). Either answer ends it, which is read from the records each time: nothing else is saved.
   - **Open**: a character known both from a guild record and from a record received outside the guild, close to the two-scope member of Enforced linking (Not built yet).
+- **Guild export.** Built: for the trusted ranks (`Protocol.CanChangeGuildRecords`), an **Export** button in the guild window's bottom bar, next to **Who's Who settings**, opens a dialog (`PeopleDialogs.GuildExport`) with my roster as CSV (`GuildRoster.Csv`), read-only and selected for Ctrl+C. One line per roster member: identity ID (the main identity's for joined accounts), nickname and main as my guild's members see them, character, GUID, class, level, rank, last seen (now while online, otherwise from the roster's last online), when it reached the highest level (`maxLevelAt` from the record holding it), state, and whether my guild's record links it (state `guild`). Sorted by nickname, each identity's main first; members no identity holds last, with empty identity fields. Nothing I keep for myself (my nicknames, notes, Battle.net friends) goes in. Header in English, fields quoted when needed, dates in local time to the minute.
 
 ### Guild Settings
 

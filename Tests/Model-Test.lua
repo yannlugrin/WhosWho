@@ -2059,6 +2059,66 @@ do
         "an answer is kept on my side only: no revision, nothing sent")
 end
 
+-- Guild roster export ------------------------------------------------------------------------------------------
+
+fresh()
+do
+    local GR, I, P = ns.GuildRecord, ns.Identity, ns.People
+    -- The roster's module, without the UI modules it reads only to build rows.
+    ns.L, ns.Lists, ns.PersonBrowser = {}, {}, {}
+    assert(loadfile(root .. "/UI/Main/GuildRoster.lua"))("WhosWho", ns)
+    IsInGuild = function() return true end
+    GetClassInfo = function(classID) return ({ [WARRIOR] = "Warrior", [MAGE] = "Mage" })[classID] end
+    date = os.date
+
+    local CLUB = 22835221
+    local ME, A, BOB = UnitGUID("player"), string.rep("a", 64), "G3f9a1c207b4e5d61"
+    clock = 1800000000
+    I.EnsureKeys()
+    I.Refresh(ME, "Zed Self", NORMAL, MAGE, nil, 60)
+    I.Link(ME)
+    I.SetGuild(ME, CLUB)
+    I.ReachedMaxLevel(ME)
+
+    -- A player whose record lists G1 (main, at the highest level since some time) and G2; the guild links G3 to them.
+    local record = makeRecord(A, 1, { G1, G2 }, 'Ann, "the Bold"')
+    record.chars[G1].maxLevelAt = clock - 86400
+    P.Accept(record)
+    local function guildRecord(id, chars, main, nickname)
+        return { v = GR.VERSION, guild = CLUB, id = id, nickname = nickname, main = main, chars = chars,
+            signer = string.rep("1", 64), signerGuid = G5, rev = 1792000000, sig = ("cd"):rep(64) }
+    end
+    GR.Accept(guildRecord(A, { [G3] = { name = "Ann Third", ruleset = NORMAL, classID = MAGE } }), 1, true)
+    -- A guild identity holding G4; G5 no identity holds.
+    GR.Accept(guildRecord(BOB, { [G4] = { name = "Bob Stone", ruleset = NORMAL, classID = WARRIOR } }, G4, "Bob"), 1, true)
+
+    local function member(guid, name, classID, online, lastOnline)
+        return { guid = guid, name = name, classID = classID, level = 60, online = online, rank = "Member", rankIndex = 3,
+            lastOnline = lastOnline }
+    end
+    local csv = ns.GuildRoster.Csv({
+        member(G5, "Una Known", nil, false, nil), member(G4, "Bob Stone", WARRIOR, false, 7200),
+        member(G2, "N2", MAGE, false, 3600), member(ME, "Zed Self", MAGE, true), member(G3, "Ann Third", MAGE, false, nil),
+        member(G1, "N1", MAGE, true),
+    })
+    local lines = {}
+    for line in csv:gmatch("[^\n]+") do lines[#lines + 1] = line end
+    local at = function(seconds) return os.date("%Y-%m-%d %H:%M", seconds) end
+    local expected = {
+        "Identity ID,Nickname,Character,GUID,Class,Level,Rank,Last seen,Reached max level,State,Main,Added by officer",
+        ('%s,"Ann, ""the Bold""",N1,%s,Mage,60,Member,%s,%s,listed,true,false'):format(A, G1, at(clock), at(clock - 86400)),
+        ('%s,"Ann, ""the Bold""",Ann Third,%s,Mage,60,Member,,,guild,false,true'):format(A, G3),
+        ('%s,"Ann, ""the Bold""",N2,%s,Mage,60,Member,%s,,listed,false,false'):format(A, G2, at(clock - 3600)),
+        ("%s,Bob,Bob Stone,%s,Warrior,60,Member,%s,,guild,true,true"):format(BOB, G4, at(clock - 7200)),
+        ("%s,Zed Self,Zed Self,%s,Mage,60,Member,%s,%s,confirmed,true,false"):format(I.Id(), ME, at(clock), at(clock)),
+        (",,Una Known,%s,,60,Member,,,,false,false"):format(G5),
+    }
+    check(#lines == #expected, "the export holds the header and a line per member")
+    for i, line in ipairs(expected) do
+        check(lines[i] == line, "export line " .. i .. ": " .. tostring(lines[i]))
+    end
+end
+
 if failures > 0 then
     print(("%d of %d checks FAILED"):format(failures, checks))
     os.exit(1)

@@ -440,3 +440,78 @@ function GuildRoster.Sharing()
     if answer then text = NORMAL_FONT_COLOR:WrapTextInColorCode(L["Requires linking:"]) .. " " .. text end
     return text, button, action
 end
+
+-- Export -----------------------------------------------------------------------------------------
+
+-- The CSV's header, fixed whatever the game's language.
+local EXPORT_COLUMNS = {
+    "Identity ID", "Nickname", "Character", "GUID", "Class", "Level", "Rank", "Last seen", "Reached max level", "State",
+    "Main", "Added by officer",
+}
+
+-- A value as a CSV field: empty for nil, quoted when it holds a comma, a quote or a line break, its quotes doubled.
+local function csvField(value)
+    if value == nil then return "" end
+    local text = tostring(value)
+    if not text:find('[,"\r\n]') then return text end
+    return '"' .. (text:gsub('"', '""')) .. '"'
+end
+
+-- A time from time() as local date and time, to the minute.
+local function csvDate(seconds)
+    return seconds and date("%Y-%m-%d %H:%M", seconds)
+end
+
+---My guild's roster as CSV: the header, then a line per member, by nickname, each identity's main first, then its other
+---characters by name; the members no identity holds last, by name. Identities, nicknames and mains as my guild's members
+---see them (a player's joined accounts under the main identity's ID); nothing I keep for myself.
+---@param members WhosWho.GuildMember[] the roster, from GuildRoster.Members
+---@return string
+function GuildRoster.Csv(members)
+    local clubId, now = Identity.GuildId(UnitGUID("player")), time()
+    local accounts = ownAccounts()
+    local ownCharacters = ownCharactersOf(accounts)
+    local ownId, ownMainGuid = accounts[1].record.id, ns.Record.ShownMain(accounts[1].record, clubId)
+
+    local rows = {}
+    for _, member in ipairs(members) do
+        local guid = member.guid
+        local row = { member = member, main = false }
+        local account, character = People.Find(guid)
+        if ownCharacters[guid] then
+            row.id, row.nickname, row.state = ownId, ownNickname(accounts), "confirmed"
+            row.main, row.maxLevelAt = guid == ownMainGuid, ownCharacters[guid].maxLevelAt
+        elseif account then
+            row.id = People.JoinedMainId(account.id) or account.id
+            row.nickname, row.state = People.IdentityNickname(row.id), character.state
+            row.main = guid == People.Shown(row.id).main
+            local listed = account.signedRecord and account.signedRecord.chars[guid]
+            row.maxLevelAt = listed and listed.maxLevelAt
+        end
+        rows[#rows + 1] = row
+    end
+
+    table.sort(rows, function(a, b)
+        if (a.id == nil) ~= (b.id == nil) then return a.id ~= nil end
+        if a.id ~= b.id then
+            if a.nickname ~= b.nickname then return (a.nickname or "") < (b.nickname or "") end
+            return a.id < b.id
+        end
+        if a.main ~= b.main then return a.main end
+        return a.member.name < b.member.name
+    end)
+
+    local lines = { table.concat(EXPORT_COLUMNS, ",") }
+    for _, row in ipairs(rows) do
+        local member = row.member
+        local lastSeen = member.online and now or member.lastOnline and now - member.lastOnline
+        local fields = {
+            row.id, row.nickname, member.name, member.guid, member.classID and GetClassInfo(member.classID),
+            member.level, member.rank, csvDate(lastSeen), csvDate(row.maxLevelAt), row.state, row.main,
+            row.state == "guild",
+        }
+        for i = 1, #EXPORT_COLUMNS do fields[i] = csvField(fields[i]) end
+        lines[#lines + 1] = table.concat(fields, ",")
+    end
+    return table.concat(lines, "\n")
+end
