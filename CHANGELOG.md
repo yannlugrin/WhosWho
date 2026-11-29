@@ -4,6 +4,8 @@ All notable changes to Who's Who. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-29
+
 ### Added
 
 - **Other accounts**: if you play on more than one game account, link them in **Settings › Who's Who › Other accounts** by pasting each account's link code on the other. Players who know both accounts see one person, with your main identity's nickname and all your characters, in the People and Guild tabs, chat and tooltips; players on an older Who's Who keep seeing two people. My identity lists your other accounts' characters, and the accounts keep each other up to date, whatever your sharing options.
@@ -202,7 +204,8 @@ First beta, for World of Warcraft: Forever.
 - **EllesmereUI**: its look, when it is installed.
 - **French translation.**
 
-[Unreleased]: https://github.com/yannlugrin/WhosWho/compare/1.0.1...HEAD
+[Unreleased]: https://github.com/yannlugrin/WhosWho/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/yannlugrin/WhosWho/compare/1.0.1...1.1.0
 [1.0.1]: https://github.com/yannlugrin/WhosWho/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/yannlugrin/WhosWho/compare/0.5.0...1.0.0
 [0.5.0]: https://github.com/yannlugrin/WhosWho/compare/0.4.3...0.5.0
