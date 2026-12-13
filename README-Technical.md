@@ -710,6 +710,10 @@ Code that works around a bug of the game, to remove once the game is fixed.
   - What Who's Who does: no Who's Who section in that menu (`MENU_UNIT_COMMUNITIES_GUILD_MEMBER` left out of `MENUS` in `UnitMenu`); the Who's Who tab of the guild window has its own menu.
   - Checking whether the game is fixed: put `MENU_UNIT_COMMUNITIES_GUILD_MEMBER` back, `/reload`, right-click a member in the roster and pick a Who's Who entry, then scroll the roster: `/run local s=CommunitiesFrame.MemberList.ScrollBox print(issecurevariable(s:GetView(),"dataProvider"))` stays `true` once fixed.
   - Removing it: put `MENU_UNIT_COMMUNITIES_GUILD_MEMBER` back in `MENUS`.
+- **An add-on's entry in a player's right-click menu breaks the menu in gamepad mode** (WoW Forever, reported by a player 2026-12-11, not reproduced). Opening the menu on one's own portrait after leaving an instance group failed in the gamepad prompts at the bottom of the menu (`Blizzard_GamepadSharedUtility`, `InputPromptMixin:SetPromptText`: `SetWidth` refuses the text's width, a secret value, in tainted code), and the game offered to disable Who's Who. Most likely cause: the gamepad focus reads the menu's buttons, ours included, and runs tainted from then on; the width is only secret while the game restricts add-ons, hence only after an instance.
+  - What Who's Who does: no Who's Who section in the game's menus while the game's interface is in gamepad mode (`C_InputInterfaceStyle.GetCurrentStyle()`, checked at each menu, in `UnitMenu`); the People and Guild tabs' own menu keeps it.
+  - Checking whether the game is fixed: no known way; the error has not been reproduced.
+  - Removing it: the gamepad check in the `Menu.ModifyMenu` callback in `UnitMenu`.
 
 ## Open Questions
 

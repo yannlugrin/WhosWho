@@ -4,6 +4,10 @@ All notable changes to Who's Who. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gamepad**: no more error, and no offer from the game to disable Who's Who, when opening a player's right-click menu in gamepad mode, for example on your own portrait after leaving a dungeon group. In gamepad mode, Who's Who's entries are left out of the game's menus; the People and Guild tabs' menus still have them.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added

@@ -198,6 +198,10 @@ function UnitMenu.OpenCharacterMenu(owner, name, guid, character, tab)
     end)
 end
 
+-- None in gamepad mode: the game's menu then fails on our entries (see README-Technical, Workarounds).
 for _, menu in ipairs(MENUS) do
-    Menu.ModifyMenu(menu, function(_, root, contextData) UnitMenu.AddSection(root, contextData) end)
+    Menu.ModifyMenu(menu, function(_, root, contextData)
+        if C_InputInterfaceStyle.GetCurrentStyle() == Enum.InputDeviceInterfaceType.Gamepad then return end
+        UnitMenu.AddSection(root, contextData)
+    end)
 end
