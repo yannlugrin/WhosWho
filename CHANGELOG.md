@@ -4,6 +4,8 @@ All notable changes to Who's Who. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-13
+
 ### Fixed
 
 - **Gamepad**: no more error, and no offer from the game to disable Who's Who, when opening a player's right-click menu in gamepad mode, for example on your own portrait after leaving a dungeon group. In gamepad mode, Who's Who's entries are left out of the game's menus; the People and Guild tabs' menus still have them.
@@ -208,7 +210,8 @@ First beta, for World of Warcraft: Forever.
 - **EllesmereUI**: its look, when it is installed.
 - **French translation.**
 
-[Unreleased]: https://github.com/yannlugrin/WhosWho/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/WhosWho/compare/1.1.1...HEAD
+[1.1.1]: https://github.com/yannlugrin/WhosWho/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/yannlugrin/WhosWho/compare/1.0.1...1.1.0
 [1.0.1]: https://github.com/yannlugrin/WhosWho/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/yannlugrin/WhosWho/compare/0.5.0...1.0.0
